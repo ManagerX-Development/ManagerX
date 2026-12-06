@@ -49,7 +49,7 @@ python-multipart==0.0.31
 
 # --- UI, Imaging & Logging ---
 beautifulsoup4==4.14.3
-soupsieve==2.8.3
+soupsieve==4.0
 easy-pil==0.6.1
 pillow==13.0.0
 SimpleColoredLogs==1.16.1.2026
