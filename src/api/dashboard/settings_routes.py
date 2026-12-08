@@ -125,7 +125,7 @@ async def get_guild_channels(guild_id: int, bot = Depends(get_bot)):
 async def get_welcome_settings(guild_id: int, db = Depends(get_welcome_db)):
     """Fetch welcome-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_welcome_settings(guild_id)
         if settings and "channel_id" in settings and settings["channel_id"]:
             settings["channel_id"] = str(settings["channel_id"])
@@ -146,7 +146,7 @@ async def update_welcome_settings(guild_id: int, data: WelcomeSettingsUpdate, us
         update_data["auto_role_id"] = int(update_data["auto_role_id"])
 
     try:
-        await db.init_db()
+        await db.ensure_connection()
         success = await db.update_welcome_settings(guild_id, **update_data)
         if success:
             user_name = user.get("username", "Unbekannter User")
@@ -166,7 +166,7 @@ async def update_welcome_settings(guild_id: int, data: WelcomeSettingsUpdate, us
 async def get_antispam_settings(guild_id: int, db = Depends(get_antispam_db)):
     """Fetch AntiSpam-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_spam_settings(guild_id)
         if settings and "log_channel_id" in settings and settings["log_channel_id"]:
             settings["log_channel_id"] = str(settings["log_channel_id"])
@@ -178,7 +178,7 @@ async def get_antispam_settings(guild_id: int, db = Depends(get_antispam_db)):
 async def update_antispam_settings(guild_id: int, data: AntiSpamSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_antispam_db), bot = Depends(get_bot)):
     """Update AntiSpam-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         log_channel_id = int(data.log_channel_id) if data.log_channel_id else None
         success = await db.set_spam_settings(
             guild_id, 
@@ -199,7 +199,7 @@ async def update_antispam_settings(guild_id: int, data: AntiSpamSettingsUpdate, 
 async def get_globalchat_settings(guild_id: int, db = Depends(get_globalchat_db)):
     """Fetch GlobalChat-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_guild_settings(guild_id)
         channel_id = await db.get_globalchat_channel(guild_id)
         settings["channel_id"] = str(channel_id) if channel_id else None
@@ -211,7 +211,7 @@ async def get_globalchat_settings(guild_id: int, db = Depends(get_globalchat_db)
 async def update_globalchat_settings(guild_id: int, data: GlobalChatSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_globalchat_db), bot = Depends(get_bot)):
     """Update GlobalChat-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         success = True
         user_name = user.get("username", "Unbekannter User")
         
@@ -238,7 +238,7 @@ async def update_globalchat_settings(guild_id: int, data: GlobalChatSettingsUpda
 async def get_level_settings(guild_id: int, db = Depends(get_level_db)):
     """Fetch LevelSystem settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_guild_config(guild_id)
         return {"success": True, "data": settings or {}}
     except Exception as e:
@@ -248,7 +248,7 @@ async def get_level_settings(guild_id: int, db = Depends(get_level_db)):
 async def update_level_settings(guild_id: int, data: Dict[str, Any], user: dict = Depends(get_current_user), db = Depends(get_level_db), bot = Depends(get_bot)):
     """Update LevelSystem settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         await db.set_guild_config(guild_id, **data)
         user_name = user.get("username", "Unbekannter User")
         await send_dashboard_notification(bot, guild_id, "Level-System", user_name)
@@ -490,7 +490,7 @@ async def update_autodelete_settings(guild_id: int, items: List[AutoDeleteItem],
 async def get_tempvc_settings(guild_id: int, db = Depends(get_tempvc_db)):
     """Fetch TempVC-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_tempvc_settings(guild_id)
         if settings:
             data = {
@@ -517,7 +517,7 @@ async def get_tempvc_settings(guild_id: int, db = Depends(get_tempvc_db)):
 async def update_tempvc_settings(guild_id: int, data: TempVCSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_tempvc_db), bot = Depends(get_bot)):
     """Update TempVC-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         creator_channel_id = int(data.creator_channel_id) if data.creator_channel_id else 0
         category_id = int(data.category_id) if data.category_id else 0
         auto_delete_time = int(data.auto_delete_time) if data.auto_delete_time else 0

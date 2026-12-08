@@ -247,17 +247,25 @@ class Backup(ezcord.Cog):
                 logger.warning("Could not restore role %r from backup %s: %s", saved["name"], backup_id, exc)
                 errors.append(f"Rolle {saved['name']}")
 
-        positions = {
-            role_map[item["id"]]: item["position"]
-            for item in snapshot["roles"]
-            if item["id"] in role_map
-        }
+        positions = {}
+        bot_top_position = me.top_role.position
+        if any(item["position"] >= bot_top_position for item in snapshot["roles"]):
+            errors.append("Rollenpositionen (Bot-Rollenhierarchie)")
+        else:
+            positions = {
+                role_map[item["id"]]: item["position"]
+                for item in snapshot["roles"]
+                if item["id"] in role_map
+            }
         if positions:
             try:
                 await guild.edit_role_positions(
                     positions,
                     reason=f"Restore backup #{backup_id}",
                 )
+            except discord.Forbidden as exc:
+                logger.debug("Bot cannot restore role positions from backup %s: %s", backup_id, exc)
+                errors.append("Rollenpositionen (fehlende Rechte)")
             except discord.HTTPException as exc:
                 logger.warning("Could not restore role positions from backup %s: %s", backup_id, exc)
                 errors.append("Rollenpositionen")
@@ -584,17 +592,25 @@ class Backup(ezcord.Cog):
                 logger.warning("Could not restore role %r from backup %s: %s", saved["name"], backup_id, exc)
                 errors.append(f"Rolle {saved['name']}")
 
-        positions = {
-            role_map[item["id"]]: item["position"]
-            for item in snapshot["roles"]
-            if item["id"] in role_map
-        }
+        positions = {}
+        bot_top_position = ctx.guild.me.top_role.position
+        if any(item["position"] >= bot_top_position for item in snapshot["roles"]):
+            errors.append("Rollenpositionen (Bot-Rollenhierarchie)")
+        else:
+            positions = {
+                role_map[item["id"]]: item["position"]
+                for item in snapshot["roles"]
+                if item["id"] in role_map
+            }
         if positions:
             try:
                 await ctx.guild.edit_role_positions(
                     positions,
                     reason=f"Restore backup #{backup_id}",
                 )
+            except discord.Forbidden as exc:
+                logger.debug("Bot cannot restore role positions from backup %s: %s", backup_id, exc)
+                errors.append("Rollenpositionen (fehlende Rechte)")
             except discord.HTTPException as exc:
                 logger.warning("Could not restore role positions from backup %s: %s", backup_id, exc)
                 errors.append("Rollenpositionen")

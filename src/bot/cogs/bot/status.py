@@ -1,11 +1,16 @@
+import asyncio
 import discord
 from discord.ext import commands, tasks
 import aiohttp
 import logging
 
+logger = logging.getLogger(__name__)
+
+
 class StatusCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self._status_unavailable = False
         # Deine Uptime Kuma Push URL
         self.push_url = "https://status.oppro-network.de/api/push/f9jAKPSCUqWUBTK91oFKOsRE60MwwOo9"
         self.status_heartbeat.start()
@@ -32,12 +37,19 @@ class StatusCog(commands.Cog):
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get(self.push_url, params=params, timeout=10) as response:
-                    if response.status == 200:
-                        logging.info(f"[Status] Push erfolgreich (Ping: {current_ping}ms)")
-                    else:
-                        logging.error(f"[Status] Fehler beim Push! HTTP {response.status}")
-        except Exception as e:
-            logging.error(f"[Status] Verbindung zur Statusseite fehlgeschlagen: {e}")
+                    if response.status != 200:
+                        self._log_status_failure(f"HTTP {response.status}")
+                        return
+            if self._status_unavailable:
+                logger.info("[Status] Statusseite ist wieder erreichbar.")
+            self._status_unavailable = False
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            self._log_status_failure(f"{type(exc).__name__}: {exc}")
+
+    def _log_status_failure(self, detail: str):
+        if not self._status_unavailable:
+            logger.warning("[Status] Statusseite nicht erreichbar: %s", detail)
+        self._status_unavailable = True
 
     @status_heartbeat.before_loop
     async def before_status_heartbeat(self):

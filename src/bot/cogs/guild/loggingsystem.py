@@ -1201,20 +1201,21 @@ class Logging(ezcord.Cog):
                         important_change = True
 
             # Timeout Status
-            if hasattr(before, 'timed_out_until') and hasattr(after, 'timed_out_until'):
-                if before.timed_out_until != after.timed_out_until:
-                    if after.timed_out_until:
-                        changes.append({
-                            'field': '⏸️ Timeout',
-                            'value': f"Bis <t:{int(after.timed_out_until.timestamp())}:R>"
-                        })
-                        important_change = True
-                    elif before.timed_out_until:
-                        changes.append({
-                            'field': '⏸️ Timeout',
-                            'value': 'Timeout aufgehoben'
-                        })
-                        important_change = True
+            before_timeout = before.communication_disabled_until
+            after_timeout = after.communication_disabled_until
+            if before_timeout != after_timeout:
+                if after_timeout:
+                    changes.append({
+                        'field': '⏸️ Timeout',
+                        'value': f"Bis <t:{int(after_timeout.timestamp())}:R>"
+                    })
+                    important_change = True
+                elif before_timeout:
+                    changes.append({
+                        'field': '⏸️ Timeout',
+                        'value': 'Timeout aufgehoben'
+                    })
+                    important_change = True
 
             # Nur loggen wenn wichtige Änderungen
             if not important_change or not changes:
@@ -1248,7 +1249,7 @@ class Logging(ezcord.Cog):
             embed.set_author(name=after.display_name, icon_url=after.display_avatar.url)
             embed.set_footer(text=f"User ID: {after.id}")
 
-            timeout_changed = before.timed_out_until != after.timed_out_until
+            timeout_changed = before_timeout != after_timeout
             await self.send_log(
                 after.guild.id,
                 embed,

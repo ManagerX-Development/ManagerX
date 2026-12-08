@@ -686,19 +686,9 @@ class CMSDatabase(MariaConnector):
     # ─────────────────────────────────────────
 
     async def log_daily_stats(self, guild_count: int, user_count: int, command_count: int, avg_latency: float):
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
-                # Safety: Ensure table exists
-                await cur.execute("""
-                    CREATE TABLE IF NOT EXISTS bot_daily_stats (
-                        date DATE PRIMARY KEY,
-                        guild_count INT,
-                        user_count INT,
-                        command_count INT,
-                        avg_latency FLOAT
-                    )
-                """)
-                
                 await cur.execute("""
                     INSERT INTO bot_daily_stats (date, guild_count, user_count, command_count, avg_latency)
                     VALUES (CURDATE(), %s, %s, %s, %s)
