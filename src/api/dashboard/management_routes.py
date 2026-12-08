@@ -4,7 +4,8 @@ import discord
 from datetime import datetime
 
 from .dependencies import get_current_user, get_bot
-from .schemas import AutoResponderAddRequest, ApplicationQuestionsUpdate
+from .schemas import AutoResponderAddRequest, ApplicationQuestionsUpdate, NewsSyncUpdate
+from .guild_routes import check_guild_perms
 
 router = APIRouter(
     prefix="/management",
@@ -18,7 +19,7 @@ async def send_management_notification(bot, guild_id: int, module_name: str, use
     guild = bot.get_guild(guild_id)
     if not guild: return
     
-    target_channel = guild.system_channel or guild.text_channels[0]
+    target_channel = guild.system_channel or next(iter(guild.text_channels), None)
     if not target_channel: return
 
     embed = discord.Embed(
@@ -71,13 +72,87 @@ async def delete_autoresponder(guild_id: int, responder_id: int):
 
 # --- News-Sync ---
 @router.get("/{guild_id}/newssync")
-async def get_newssync(guild_id: int):
+async def get_newssync(guild_id: int, user: dict = Depends(get_current_user), bot = Depends(get_bot)):
+    await check_guild_perms(guild_id, int(user["id"]), bot)
     db = ManagementDatabase()
     try:
         await db.ensure_connection()
         all_channels = await db.get_sync_channels()
         guild_syncs = [c for c in all_channels if c['guild_id'] == guild_id]
         return {"success": True, "data": guild_syncs}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/{guild_id}/newssync")
+async def update_newssync(
+    guild_id: int,
+    data: NewsSyncUpdate,
+    user: dict = Depends(get_current_user),
+    bot = Depends(get_bot),
+):
+    guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+    try:
+        channel_id = int(data.channel_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Invalid channel ID")
+
+    try:
+        guild_channels = await guild.fetch_channels()
+    except discord.HTTPException as e:
+        raise HTTPException(status_code=502, detail=f"Could not verify guild channels: {e}")
+    if not any(
+        channel.id == channel_id and isinstance(channel, discord.TextChannel)
+        for channel in guild_channels
+    ):
+        raise HTTPException(status_code=400, detail="Text channel does not belong to this server")
+    if data.is_master and data.official:
+        raise HTTPException(status_code=400, detail="Official news cannot be configured as a master network")
+
+    db = ManagementDatabase()
+    try:
+        await db.ensure_connection()
+        all_channels = await db.get_sync_channels()
+        if data.official:
+            sync_group = "dev_news"
+            is_master = False
+        elif data.is_master:
+            sync_group = str(guild_id)
+            is_master = True
+        else:
+            network_id = (data.network_id or "").strip()
+            if network_id == "dev":
+                sync_group = "dev_news"
+            elif network_id.isdigit() and any(
+                str(channel["sync_group"]) == network_id and channel["is_master"]
+                for channel in all_channels
+            ):
+                sync_group = network_id
+            else:
+                raise HTTPException(status_code=404, detail="Network ID not found")
+            is_master = False
+
+        await db.replace_sync_channel(guild_id, channel_id, is_master=is_master, sync_group=sync_group)
+        await send_management_notification(bot, guild_id, "News-Sync", user.get("username", "Unbekannter User"))
+        return {"success": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.delete("/{guild_id}/newssync/{channel_id}")
+async def delete_newssync(
+    guild_id: int,
+    channel_id: int,
+    sync_group: str,
+    user: dict = Depends(get_current_user),
+    bot = Depends(get_bot),
+):
+    await check_guild_perms(guild_id, int(user["id"]), bot)
+    db = ManagementDatabase()
+    try:
+        await db.ensure_connection()
+        await db.remove_sync_channel(guild_id, channel_id, sync_group)
+        return {"success": True}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

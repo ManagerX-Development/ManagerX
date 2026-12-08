@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { 
-  Plus, Trash2, Save, Github, Twitter, Youtube, 
+  Plus, Trash2, Save, GitBranch, Twitter, Youtube, 
   Instagram, Globe, Edit3, X, Users, FolderTree, LayoutList
 } from "lucide-react";
 import { toast } from "sonner";

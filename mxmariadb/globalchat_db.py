@@ -216,6 +216,22 @@ class GlobalChatDatabase(MariaConnector):
         except Exception as e:
             logger.error(f"Error logging message: {e}")
 
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        if not await self._ensure_pool():
+            raise RuntimeError("Global chat database is unavailable")
+        data = {}
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute("SELECT * FROM message_log WHERE user_id = %s", (user_id,))
+                data["message_log"] = [dict(row) for row in await cur.fetchall()]
+                await cur.execute(
+                    "SELECT * FROM globalchat_blacklist "
+                    "WHERE entity_type = 'user' AND entity_id = %s",
+                    (user_id,)
+                )
+                data["user_blacklist"] = [dict(row) for row in await cur.fetchall()]
+        return data
+
     async def get_user_message_history(self, user_id: int, limit: int = 10) -> List[Dict]:
         try:
             await self._ensure_pool()

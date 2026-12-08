@@ -4,13 +4,8 @@ import { Link } from "react-router-dom";
 import {
     Settings,
     Shield,
-    Palette,
-    Bell,
     Save,
     ChevronLeft,
-    Moon,
-    Sun,
-    Monitor,
     Globe,
     Trophy,
     ClipboardList,
@@ -20,15 +15,14 @@ import {
     Sparkles,
     Zap,
     Heart,
-    Lock,
     Mic,
     Brain,
     Radio,
     Bot,
     Server,
     ChevronRight,
-    CheckCircle2,
-    Home
+    Home,
+    Search
 } from "lucide-react";
 import { useAuth } from "../../components/core/AuthProvider";
 import { Button } from "../../components/ui/button";
@@ -75,8 +69,6 @@ const navSections = [
         label: "Core Suite",
         items: [
             { value: "general", icon: Settings, label: "Zentrale", badge: null },
-            { value: "appearance", icon: Palette, label: "Design & Theme", badge: null },
-            { value: "notifications", icon: Bell, label: "Alerts & Logs", badge: "Soon" },
         ]
     },
     {
@@ -116,61 +108,101 @@ export default function SettingsPage() {
     const { token, selectedGuildId } = useAuth();
     const [isLoading, setIsLoading] = useState(false);
     const [activeTab, setActiveTab] = useState("overview");
-    const [guildData, setGuildData] = useState<{ channels: any[], roles: any[], categories: any[], voiceChannels: any[] }>({
+    const [moduleSearch, setModuleSearch] = useState("");
+    const [guildData, setGuildData] = useState<{ channels: any[], forumChannels: any[], roles: any[], categories: any[], voiceChannels: any[] }>({
         channels: [],
+        forumChannels: [],
         roles: [],
         categories: [],
         voiceChannels: []
     });
+    const [channelDataGuildId, setChannelDataGuildId] = useState("");
 
     const guildId = selectedGuildId;
 
     // Form States
-    const [botName, setBotName] = useState("ManagerX");
-    const [prefix, setPrefix] = useState("!");
-    const [autoMod, setAutoMod] = useState(true);
-    const [welcomeMessage, setWelcomeMessage] = useState(false);
-    const [theme, setTheme] = useState("dark");
     const [language, setLanguage] = useState("de");
     const [userRoleId, setUserRoleId] = useState<string | null>(null);
     const [teamRoleId, setTeamRoleId] = useState<string | null>(null);
     const [stats, setStats] = useState<any>(null);
+    const [moduleStatus, setModuleStatus] = useState<Record<string, boolean | null>>({});
 
     React.useEffect(() => {
+        let cancelled = false;
+
         const fetchAllData = async () => {
             if (!token || !guildId) return;
             setIsLoading(true);
+            const channelRequest = fetch(`${API_URL}/dashboard/guilds/${guildId}/channels`, {
+                headers: { "Authorization": `Bearer ${token}` }
+            }).then(
+                response => ({ response }),
+                error => ({ error })
+            );
             try {
                 const res = await fetch(`${API_URL}/dashboard/guilds/${guildId}/mega-data`, {
                     headers: { "Authorization": `Bearer ${token}` }
                 });
                 if (res.ok) {
                     const json = await res.json();
-                    if (json.success && json.data) {
+                    if (!cancelled && json.success && json.data) {
                         const { settings, metadata, stats: guildStats } = json.data;
-                        setBotName(settings.bot_name || "ManagerX");
-                        setPrefix(settings.prefix || "!");
-                        setAutoMod(settings.auto_mod ?? true);
-                        setWelcomeMessage(settings.welcome_message ?? false);
                         setLanguage(settings.language || "de");
                         setUserRoleId(settings.user_role_id || null);
                         setTeamRoleId(settings.team_role_id || null);
-                        setGuildData({
-                            channels: metadata.channels || [],
+                        setModuleStatus({
+                            level_system: typeof settings.level_system === "boolean" ? settings.level_system : null,
+                            anti_spam: typeof settings.anti_spam === "boolean" ? settings.anti_spam : null,
+                            welcome_message: typeof settings.welcome_message === "boolean" ? settings.welcome_message : null,
+                            logging: typeof settings.logging === "boolean" ? settings.logging : null,
+                            global_network: typeof settings.global_network === "boolean" ? settings.global_network : null,
+                            auto_roles: typeof settings.auto_roles === "boolean" ? settings.auto_roles : null,
+                            auto_delete: typeof settings.auto_delete === "boolean" ? settings.auto_delete : null,
+                            temp_vc: typeof settings.temp_vc === "boolean" ? settings.temp_vc : null,
+                            auto_responder: typeof settings.auto_responder === "boolean" ? settings.auto_responder : null,
+                            news_sync: typeof settings.news_sync === "boolean" ? settings.news_sync : null,
+                            applications: typeof settings.applications === "boolean" ? settings.applications : null,
+                        });
+                        setGuildData(prev => ({
+                            ...prev,
                             roles: metadata.roles || [],
                             categories: metadata.categories || [],
                             voiceChannels: metadata.voice_channels || []
-                        });
+                        }));
                         setStats(guildStats);
                     }
                 }
             } catch (e) {
-                console.error("Failed to fetch consolidated dashboard data", e);
+                if (!cancelled) console.error("Failed to fetch consolidated dashboard data", e);
             } finally {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
+            }
+
+            try {
+                const channelResult = await channelRequest;
+                if ("error" in channelResult) throw channelResult.error;
+                const res = channelResult.response;
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+                if (cancelled) return;
+                setGuildData(prev => ({
+                    ...prev,
+                    channels: data.channels || [],
+                    forumChannels: data.forum_channels || []
+                }));
+                setChannelDataGuildId(guildId);
+                if (data.warning) toast.warning(data.warning);
+            } catch (error) {
+                if (!cancelled) {
+                    console.error("Failed to fetch guild channel options:", error);
+                    toast.error(error instanceof Error ? error.message : "Kanalliste konnte nicht geladen werden.");
+                }
             }
         };
         fetchAllData();
+        return () => {
+            cancelled = true;
+        };
     }, [token, guildId]);
 
     const handleSave = async () => {
@@ -182,18 +214,27 @@ export default function SettingsPage() {
                     "Authorization": `Bearer ${token}`,
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify({ prefix, autoMod, welcomeMessage, language, user_role_id: userRoleId, team_role_id: teamRoleId })
+                body: JSON.stringify({ language, user_role_id: userRoleId, team_role_id: teamRoleId })
             });
             if (!res.ok) throw new Error("API error");
-            toast.success("Einstellungen gespeichert!", { description: "Alle Änderungen wurden übernommen." });
+            toast.success("Zentrale Einstellungen gespeichert.");
         } catch (e) {
-            toast.error("Fehler beim Speichern.");
+            toast.error(e instanceof Error ? e.message : "Fehler beim Speichern.");
         } finally {
             setIsLoading(false);
         }
     };
 
-    // Find active section label for breadcrumb
+    const normalizedModuleSearch = moduleSearch.trim().toLocaleLowerCase("de");
+    const visibleNavSections = navSections
+        .map(section => ({
+            ...section,
+            items: section.items.filter(item =>
+                `${item.label} ${section.label || ""}`.toLocaleLowerCase("de").includes(normalizedModuleSearch)
+            ),
+        }))
+        .filter(section => section.items.length > 0);
+
     const activeItem = navSections.flatMap(s => s.items).find(i => i.value === activeTab);
 
     return (
@@ -239,9 +280,23 @@ export default function SettingsPage() {
                         <GuildSelector />
                     </div>
 
+                    <div className="px-4 pb-3">
+                        <label htmlFor="module-search" className="sr-only">Dashboard-Module suchen</label>
+                        <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3">
+                            <Search className="h-4 w-4 shrink-0 text-white/30" />
+                            <input
+                                id="module-search"
+                                value={moduleSearch}
+                                onChange={event => setModuleSearch(event.target.value)}
+                                placeholder="Modul suchen..."
+                                className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/30"
+                            />
+                        </div>
+                    </div>
+
                     {/* Navigation */}
-                    <nav className="flex-1 overflow-y-auto p-4 space-y-1">
-                        {navSections.map((section, si) => (
+                    <nav className="flex-1 overflow-y-auto p-4 pt-1 space-y-1">
+                        {visibleNavSections.length > 0 ? visibleNavSections.map((section, si) => (
                             <div key={si} className={si > 0 ? "pt-4" : ""}>
                                 {section.label && (
                                     <p className="text-[9px] font-black uppercase tracking-[0.25em] text-white/20 px-3 mb-2">
@@ -257,23 +312,15 @@ export default function SettingsPage() {
                                     />
                                 ))}
                             </div>
-                        ))}
+                        )) : (
+                            <p className="px-3 py-6 text-center text-xs text-white/40">Kein passendes Modul gefunden.</p>
+                        )}
                     </nav>
 
-                    {/* Bottom CTA */}
                     <div className="p-4 border-t border-white/[0.06]">
-                        <button
-                            onClick={handleSave}
-                            disabled={isLoading}
-                            className="w-full flex items-center justify-center gap-2.5 h-12 rounded-2xl bg-gradient-to-r from-primary to-red-700 hover:from-red-600 hover:to-primary text-white font-black text-sm uppercase tracking-wider shadow-xl shadow-primary/30 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
-                        >
-                            {isLoading ? (
-                                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                            ) : (
-                                <Save className="w-4 h-4" />
-                            )}
-                            Speichern
-                        </button>
+                        <p className="text-center text-[10px] leading-relaxed text-white/35">
+                            Einstellungen werden pro Modul gespeichert.
+                        </p>
                     </div>
                 </motion.aside>
 
@@ -301,30 +348,44 @@ export default function SettingsPage() {
                         {/* Mobile Guild + Save */}
                         <div className="flex items-center gap-3 lg:hidden">
                             <GuildSelector />
-                            <button
-                                onClick={handleSave}
-                                disabled={isLoading}
-                                className="flex items-center gap-2 h-10 px-4 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-sm transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 shadow-lg shadow-primary/30"
+                            <Link
+                                to="/dash/setup"
+                                className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 text-sm font-bold text-primary hover:bg-primary/20"
                             >
-                                {isLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Save className="w-4 h-4" />}
-                                Save
-                            </button>
+                                <Sparkles className="h-4 w-4" />
+                                Setup
+                            </Link>
+                            {activeTab === "general" && (
+                                <button
+                                    onClick={handleSave}
+                                    disabled={isLoading}
+                                    className="flex items-center gap-2 h-10 px-4 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-sm transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 shadow-lg shadow-primary/30"
+                                >
+                                    {isLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Save className="w-4 h-4" />}
+                                    Speichern
+                                </button>
+                            )}
                         </div>
 
                         {/* Desktop Save */}
                         <div className="hidden lg:flex items-center gap-3">
-                            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-emerald-500/80">
-                                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                Änderungen aktiv
-                            </div>
-                            <button
-                                onClick={handleSave}
-                                disabled={isLoading}
-                                className="flex items-center gap-2 h-10 px-6 rounded-xl bg-primary hover:bg-primary/90 text-white font-black text-sm uppercase tracking-wider transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 shadow-lg shadow-primary/30"
+                            <Link
+                                to="/dash/setup"
+                                className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 text-sm font-bold text-primary hover:bg-primary/20"
                             >
-                                {isLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Save className="w-4 h-4" />}
-                                Speichern
-                            </button>
+                                <Sparkles className="h-4 w-4" />
+                                Setup-Assistent
+                            </Link>
+                            {activeTab === "general" && (
+                                <button
+                                    onClick={handleSave}
+                                    disabled={isLoading}
+                                    className="flex items-center gap-2 h-10 px-6 rounded-xl bg-primary hover:bg-primary/90 text-white font-black text-sm uppercase tracking-wider transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 shadow-lg shadow-primary/30"
+                                >
+                                    {isLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Save className="w-4 h-4" />}
+                                    Zentrale speichern
+                                </button>
+                            )}
                         </div>
                     </motion.div>
 
@@ -362,35 +423,19 @@ export default function SettingsPage() {
                                 <Suspense fallback={<TabLoader />}>
                                     {/* Overview */}
                                     {activeTab === "overview" && (
-                                        guildId ? <OverviewSettings guildId={guildId} initialStats={stats} settings={{ auto_mod: autoMod, welcome_message: welcomeMessage }} /> : <NoGuildPlaceholder />
+                                        guildId ? <OverviewSettings guildId={guildId} initialStats={stats} settings={moduleStatus} onOpenModule={setActiveTab} /> : <NoGuildPlaceholder />
                                     )}
 
                                     {/* General */}
                                     {activeTab === "general" && (
                                         <div className="space-y-6 max-w-2xl">
-                                            <SectionHeader title="Bot-Zentrale" desc="Kern-Identität deiner Bot-Instanz." />
+                                            <SectionHeader title="Server-Grundeinstellungen" desc="Dashboard-Rollen und Sprache für diesen Server." />
                                             <PanelCard>
-                                                <FieldGroup label="Branding Name" hint="Angezeigter Name des Bots in Commands.">
-                                                    <StyledInput
-                                                        id="bot-name"
-                                                        value={botName}
-                                                        onChange={(e) => setBotName(e.target.value)}
-                                                        placeholder="ManagerX"
-                                                    />
-                                                </FieldGroup>
-                                                <FieldGroup label="Command Prefix" hint={`Beispiel: ${prefix}help`}>
-                                                    <div className="flex gap-3">
-                                                        <StyledInput
-                                                            id="prefix"
-                                                            value={prefix}
-                                                            onChange={(e) => setPrefix(e.target.value)}
-                                                            className="w-24 text-center font-mono text-2xl"
-                                                            maxLength={3}
-                                                        />
-                                                        <div className="flex-1 flex items-center px-5 rounded-2xl border border-white/[0.07] bg-white/[0.03] text-sm font-medium text-white/40 font-mono">
-                                                            {prefix}help · {prefix}ban · {prefix}kick
-                                                        </div>
-                                                    </div>
+                                                <FieldGroup label="Sprache" hint="Sprache für serverbezogene Bot-Texte.">
+                                                    <StyledSelect value={language} onChange={(e) => setLanguage(e.target.value)}>
+                                                        <option value="de" className="bg-[#0a0a0a]">Deutsch</option>
+                                                        <option value="en" className="bg-[#0a0a0a]">English</option>
+                                                    </StyledSelect>
                                                 </FieldGroup>
                                                 <div className="grid md:grid-cols-2 gap-6 pt-2">
                                                     <FieldGroup label="Team Rolle" hint="Staff-Mitglieder im Dashboard.">
@@ -414,31 +459,14 @@ export default function SettingsPage() {
                                         </div>
                                     )}
 
-                                    {/* Appearance */}
-                                    {activeTab === "appearance" && (
-                                        <div className="space-y-6 max-w-2xl">
-                                            <SectionHeader title="Interface Design" desc="Passe das Dashboard deinem Geschmack an." />
-                                            <PanelCard>
-                                                <div className="grid grid-cols-3 gap-4">
-                                                    <ThemeCard title="Light" active={theme === 'light'} onClick={() => setTheme("light")} icon={Sun} />
-                                                    <ThemeCard title="Dark" active={theme === 'dark'} onClick={() => setTheme("dark")} icon={Moon} />
-                                                    <ThemeCard title="System" active={theme === 'system'} onClick={() => setTheme("system")} icon={Monitor} />
-                                                </div>
-                                            </PanelCard>
-                                        </div>
-                                    )}
-
-                                    {/* Notifications */}
-                                    {activeTab === "notifications" && <ComingSoonPanel icon={Lock} title="Enterprise Feature" desc="Webhooks, Email-Alerts und Mobile Push Notifications — coming soon." />}
-
                                     {/* Feature tabs */}
-                                    {activeTab === "levels" && (guildId ? <LevelSettings guildId={guildId} channels={guildData.channels} /> : <NoGuildPlaceholder />)}
+                                    {activeTab === "levels" && (guildId ? <LevelSettings guildId={guildId} channels={channelDataGuildId === guildId ? guildData.channels : []} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "welcome" && (guildId ? <WelcomeSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "antispam" && (guildId ? <AntiSpamSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
-                                    {activeTab === "logging" && (guildId ? <LoggingSettings guildId={guildId} channels={guildData.channels} /> : <NoGuildPlaceholder />)}
+                                    {activeTab === "logging" && (guildId ? <LoggingSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "globalchat" && (guildId ? <GlobalChatSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "autorole" && (guildId ? <AutoRoleSettings guildId={guildId} roles={guildData.roles} /> : <NoGuildPlaceholder />)}
-                                    {activeTab === "autodelete" && (guildId ? <AutoDeleteSettings guildId={guildId} channels={guildData.channels} /> : <NoGuildPlaceholder />)}
+                                    {activeTab === "autodelete" && (guildId ? <AutoDeleteSettings guildId={guildId} channels={channelDataGuildId === guildId ? guildData.channels : []} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "tempvc" && (guildId ? <TempVCSettings guildId={guildId} categories={guildData.categories} voiceChannels={guildData.voiceChannels} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "autoresponder" && (guildId ? <AutoResponderSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "newssync" && (guildId ? <NewsSyncSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
@@ -506,17 +534,6 @@ const FieldGroup = ({ label, hint, children }: { label: string; hint?: string; c
     </div>
 );
 
-const StyledInput = ({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) => (
-    <input
-        className={cn(
-            "w-full h-13 px-5 rounded-2xl bg-white/[0.04] border border-white/[0.08] focus:border-primary/40 text-white placeholder:text-white/20 outline-none transition-all duration-300 text-sm font-medium",
-            className
-        )}
-        style={{ height: "3.25rem" }}
-        {...props}
-    />
-);
-
 const StyledSelect = ({ children, className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) => (
     <select
         className={cn(
@@ -528,40 +545,6 @@ const StyledSelect = ({ children, className, ...props }: React.SelectHTMLAttribu
     >
         {children}
     </select>
-);
-
-const ThemeCard = ({ title, active, onClick, icon: Icon }: { title: string; active: boolean; onClick: () => void; icon: any }) => (
-    <button
-        onClick={onClick}
-        className={cn(
-            "flex flex-col items-center justify-center p-8 rounded-2xl border-2 transition-all duration-300 relative group",
-            active
-                ? "border-primary bg-primary/10 shadow-[0_0_30px_-10px_rgba(220,38,38,0.5)]"
-                : "border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/[0.15]"
-        )}
-    >
-        <Icon className={cn("w-10 h-10 mb-4 transition-all duration-300", active ? "text-primary scale-110" : "text-white/30 group-hover:text-white/60")} />
-        <span className={cn("font-black text-base", active ? "text-white" : "text-white/40 group-hover:text-white/70")}>{title}</span>
-        {active && (
-            <motion.div layoutId="active-theme" className="absolute -top-2.5 -right-2.5 bg-primary p-1.5 rounded-xl shadow-lg shadow-primary/40">
-                <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-            </motion.div>
-        )}
-    </button>
-);
-
-const ComingSoonPanel = ({ icon: Icon, title, desc }: { icon: any; title: string; desc: string }) => (
-    <div className="max-w-2xl">
-        <div className="p-12 rounded-3xl bg-white/[0.02] border border-white/[0.06] flex flex-col items-center text-center gap-6">
-            <div className="w-20 h-20 rounded-3xl bg-primary/10 border border-primary/20 flex items-center justify-center shadow-xl shadow-primary/10">
-                <Icon className="w-10 h-10 text-primary/60" />
-            </div>
-            <div>
-                <h3 className="text-xl font-black text-white/60 mb-2">{title}</h3>
-                <p className="text-white/30 text-sm max-w-sm leading-relaxed">{desc}</p>
-            </div>
-        </div>
-    </div>
 );
 
 const NoGuildPlaceholder = () => (

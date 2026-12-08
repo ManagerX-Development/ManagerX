@@ -1,33 +1,64 @@
 /// <reference types="vite/client" />
 import React, { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
-import { Users, MessageSquare, Zap, Activity, TrendingUp, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import {
+    Users,
+    MessageSquare,
+    Zap,
+    Activity,
+    TrendingUp,
+    ArrowUpRight,
+    ArrowDownRight,
+    ArrowRight,
+    Heart,
+    ShieldAlert,
+    ClipboardList,
+    Globe,
+    UserPlus,
+    Trash2,
+    Mic,
+    Brain,
+    Radio,
+    Trophy,
+} from "lucide-react";
 import { motion } from "framer-motion";
 import OverviewCharts from "./OverviewCharts";
 import { Badge } from "../ui/badge";
-import { CheckCircle, XCircle } from "lucide-react";
 
 interface OverviewSettingsProps {
     guildId: string | null;
     initialStats?: any;
-    settings?: any;
+    settings?: Record<string, boolean | null>;
+    onOpenModule?: (moduleId: string) => void;
 }
 
 import { API_URL } from "../../lib/api";
 
-export default function OverviewSettings({ guildId, initialStats, settings }: OverviewSettingsProps) {
-    const [stats, setStats] = useState<any>(initialStats || null);
-    const [loading, setLoading] = useState(!initialStats);
+const moduleCatalog = [
+    { id: "welcome", key: "welcome_message", name: "Welcome", description: "Begrüßungen und Join-Nachrichten", icon: Heart },
+    { id: "levels", key: "level_system", name: "Level-System", description: "XP, Level und Ranglisten", icon: Trophy },
+    { id: "antispam", key: "anti_spam", name: "Anti-Spam", description: "Schutz vor Spam und Flooding", icon: ShieldAlert },
+    { id: "logging", key: "logging", name: "Server-Logging", description: "Nachrichten-, Mitglieder- und Moderationslogs", icon: ClipboardList },
+    { id: "globalchat", key: "global_network", name: "Global Network", description: "Verbundene Community-Kanäle", icon: Globe },
+    { id: "autorole", key: "auto_roles", name: "Auto-Rollen", description: "Rollen automatisch bei Beitritt vergeben", icon: UserPlus },
+    { id: "autodelete", key: "auto_delete", name: "Auto-Delete", description: "Nachrichten automatisch aufräumen", icon: Trash2 },
+    { id: "tempvc", key: "temp_vc", name: "TempVC", description: "Temporäre Sprachkanäle", icon: Mic },
+    { id: "autoresponder", key: "auto_responder", name: "Auto-Responder", description: "Automatische Antworten auf Keywords", icon: Brain },
+    { id: "newssync", key: "news_sync", name: "News-Sync", description: "Ankündigungen zwischen Kanälen spiegeln", icon: Radio },
+    { id: "applications", key: "applications", name: "Bewerbungen", description: "Bewerbungsfragen und Eingänge", icon: ClipboardList },
+];
+
+export default function OverviewSettings({ guildId, initialStats, settings, onOpenModule }: OverviewSettingsProps) {
+    const [fetchedStats, setFetchedStats] = useState<any>(null);
+    const [loading, setLoading] = useState(Boolean(guildId && !initialStats));
+    const [loadedGuildId, setLoadedGuildId] = useState("");
+    const stats = initialStats || fetchedStats;
 
     useEffect(() => {
-        if (initialStats) {
-            setStats(initialStats);
-            setLoading(false);
-            return;
-        }
+        if (initialStats || !guildId) return;
+        let cancelled = false;
 
         const fetchStats = async () => {
-            if (!guildId) return;
             const token = localStorage.getItem("token");
             try {
                 const response = await fetch(`${API_URL}/dashboard/guilds/${guildId}/stats`, {
@@ -35,19 +66,22 @@ export default function OverviewSettings({ guildId, initialStats, settings }: Ov
                 });
                 if (response.ok) {
                     const data = await response.json();
-                    setStats(data);
+                    if (!cancelled) setFetchedStats(data);
                 }
             } catch (error) {
-                console.error("Error fetching stats:", error);
+                if (!cancelled) console.error("Error fetching stats:", error);
             } finally {
-                setLoading(false);
+                if (!cancelled) {
+                    setLoadedGuildId(guildId);
+                    setLoading(false);
+                }
             }
         };
 
-        if (guildId) {
-            setLoading(true);
-            fetchStats();
-        }
+        void fetchStats();
+        return () => {
+            cancelled = true;
+        };
     }, [guildId, initialStats]);
 
     // Prepare chart data from API history
@@ -56,88 +90,69 @@ export default function OverviewSettings({ guildId, initialStats, settings }: Ov
         value: h.messages
     }));
 
-    const memberData = (stats?.history || []).map((h: any) => ({
-        name: h.name,
-        value: h.joins
-    }));
+    const activeModuleCount = moduleCatalog.filter(module => settings?.[module.key] === true).length;
+    const onlineShare = stats?.total_members
+        ? `${Math.round((stats.online_members / stats.total_members) * 100)}%`
+        : "--";
 
-    const StatCard = ({ title, value, icon: Icon, trend, trendValue, color }: any) => (
-        <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="p-6 rounded-3xl bg-white/[0.03] border border-white/5 backdrop-blur-xl relative overflow-hidden group hover:bg-white/[0.05] transition-all"
-        >
-            <div className={`absolute top-0 right-0 w-24 h-24 bg-${color}/20 blur-[60px] rounded-full translate-x-8 -translate-y-8 opacity-0 group-hover:opacity-100 transition-opacity`} />
-
-            <div className="flex justify-between items-start mb-4">
-                <div className={`p-3 rounded-2xl bg-${color}/10 border border-${color}/20 text-${color}`}>
-                    <Icon className="w-6 h-6" />
-                </div>
-                <div className={`flex items-center gap-1 font-medium text-xs ${trend === 'up' ? 'text-emerald-400' : (trend === 'down' ? 'text-rose-400' : 'text-muted-foreground')}`}>
-                    {trend === 'up' && <ArrowUpRight className="w-3 h-3" />}
-                    {trend === 'down' && <ArrowDownRight className="w-3 h-3" />}
-                    {trendValue}
-                </div>
-            </div>
-
-            <div>
-                <p className="text-muted-foreground text-xs font-semibold uppercase tracking-wider mb-1">{title}</p>
-                <p className="text-3xl font-bold text-white">{value}</p>
-            </div>
-        </motion.div>
-    );
-
-    if (loading) return <div className="p-8 text-center text-muted-foreground">Analysiere Server...</div>;
+    if (!initialStats && (loading || loadedGuildId !== guildId)) {
+        return <div className="p-8 text-center text-muted-foreground">Serverdaten werden geladen...</div>;
+    }
 
     return (
         <div className="space-y-8">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                    <h1 className="text-3xl font-black tracking-tight text-white">Server-Dashboard</h1>
+                    <p className="mt-1 text-sm text-muted-foreground">Aktivität, Module und Konfiguration an einem Ort.</p>
+                </div>
+                <Badge variant="outline" className="w-fit border-primary/20 bg-primary/10 px-3 py-1 text-primary">
+                    {activeModuleCount} von {moduleCatalog.length} Modulen aktiv
+                </Badge>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
                     title="Mitglieder"
                     value={stats?.total_members || 0}
                     icon={Users}
-                    trend="up"
-                    trendValue="+12%"
-                    color="primary"
+                    tone={{ glow: "bg-primary/20", icon: "bg-primary/10 border-primary/20 text-primary" }}
                 />
                 <StatCard
-                    title="Aktiv Heute"
+                    title="Online jetzt"
                     value={stats?.online_members || 0}
                     icon={Zap}
-                    trend="up"
-                    trendValue="+5%"
-                    color="amber-400"
+                    tone={{ glow: "bg-amber-400/20", icon: "bg-amber-400/10 border-amber-400/20 text-amber-400" }}
                 />
                 <StatCard
-                    title="Nachrichten Heute"
+                    title="Nachrichten heute"
                     value={stats?.messages_today || 0}
                     icon={MessageSquare}
                     trend={stats?.messages_trend || "up"}
-                    trendValue={stats?.messages_trend_value || "0%"}
-                    color="emerald-400"
+                    trendValue={stats?.messages_trend_value}
+                    tone={{ glow: "bg-emerald-400/20", icon: "bg-emerald-400/10 border-emerald-400/20 text-emerald-400" }}
                 />
                 <StatCard
-                    title="Neue Member"
+                    title="Neue Mitglieder heute"
                     value={stats?.joined_today || 0}
                     icon={TrendingUp}
                     trend={stats?.joined_trend || "up"}
-                    trendValue={stats?.joined_trend_value || "0%"}
-                    color="indigo-400"
+                    trendValue={stats?.joined_trend_value}
+                    tone={{ glow: "bg-indigo-400/20", icon: "bg-indigo-400/10 border-indigo-400/20 text-indigo-400" }}
                 />
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Bot Health & Activity Summary */}
-                <Card className="lg:col-span-2 glass border-white/10 shadow-2xl rounded-[2.5rem] overflow-hidden">
+            <div className="grid grid-cols-1 gap-6">
+                <Card className="glass border-white/10 shadow-2xl rounded-[2.5rem] overflow-hidden">
                     <CardHeader className="flex flex-row items-center justify-between">
                         <div className="space-y-1">
                             <CardTitle className="flex items-center gap-2">
-                                <Activity className="w-5 h-5 text-primary" /> Command Center
+                                <Activity className="w-5 h-5 text-primary" /> Server-Aktivität
                             </CardTitle>
-                            <CardDescription>Live-Metriken deiner Server-Instanz</CardDescription>
+                            <CardDescription>Aktuelle Statistiken und Verlauf der letzten sieben Tage</CardDescription>
                         </div>
-                        <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 px-3 py-1">
-                            Live updates
+                        <Badge variant="outline" className="bg-white/5 text-muted-foreground border-white/10 px-3 py-1">
+                            Serverdaten
                         </Badge>
                     </CardHeader>
                     <CardContent>
@@ -150,8 +165,8 @@ export default function OverviewSettings({ guildId, initialStats, settings }: Ov
                              </div>
                              <div className="flex flex-col gap-6">
                                  <div className="grid grid-cols-2 gap-4">
-                                     <QuickStat title="Server Age" value={stats?.server_age || "--"} />
-                                     <QuickStat title="Avg Activity" value="High" />
+                                     <QuickStat title="Server-Alter" value={stats?.server_age || "--"} />
+                                     <QuickStat title="Online-Anteil" value={onlineShare} />
                                  </div>
                                  
                                  <div className="space-y-4">
@@ -187,26 +202,69 @@ export default function OverviewSettings({ guildId, initialStats, settings }: Ov
                     </CardContent>
                 </Card>
 
-                {/* Module Status Sidebar */}
-                <Card className="glass border-white/10 shadow-2xl rounded-[2.5rem] overflow-hidden">
-                    <CardHeader>
-                        <CardTitle className="text-xl font-bold">Module Status</CardTitle>
-                        <CardDescription>Aktive Bot-Funktionen</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                         <ModuleRow name="Level System" active={settings?.level_system ?? true} />
-                         <ModuleRow name="Anti-Spam AI" active={settings?.anti_spam ?? true} />
-                         <ModuleRow name="Welcome Suite" active={settings?.welcome_message ?? false} />
-                         <ModuleRow name="Global Network" active={settings?.global_network ?? true} />
-                         <ModuleRow name="Auto-Mod" active={settings?.auto_mod ?? true} />
-                         <ModuleRow name="Logging" active={settings?.logging ?? true} />
-                         <ModuleRow name="Economy" active={settings?.economy ?? false} />
-                    </CardContent>
-                </Card>
             </div>
+
+            <section className="space-y-4">
+                <div>
+                    <h2 className="text-xl font-bold text-white">Alle Server-Module</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">Öffne eine Funktion, um ihre Einstellungen direkt zu verwalten.</p>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    {moduleCatalog.map(module => (
+                        <ModuleCard
+                            key={module.id}
+                            {...module}
+                            active={settings?.[module.key] ?? null}
+                            onClick={() => onOpenModule?.(module.id)}
+                        />
+                    ))}
+                </div>
+            </section>
         </div>
     );
 }
+
+const StatCard = ({
+    title,
+    value,
+    icon: Icon,
+    trend,
+    trendValue,
+    tone,
+}: {
+    title: string;
+    value: number | string;
+    icon: React.ElementType;
+    trend?: "up" | "down" | "neutral";
+    trendValue?: string;
+    tone: { glow: string; icon: string };
+}) => (
+    <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative overflow-hidden rounded-3xl border border-white/5 bg-white/[0.03] p-6 backdrop-blur-xl transition-all group hover:bg-white/[0.05]"
+    >
+        <div className={`absolute right-0 top-0 h-24 w-24 translate-x-8 -translate-y-8 rounded-full ${tone.glow} blur-[60px] opacity-0 transition-opacity group-hover:opacity-100`} />
+        <div className="mb-4 flex items-start justify-between">
+            <div className={`rounded-2xl border p-3 ${tone.icon}`}>
+                <Icon className="h-6 w-6" />
+            </div>
+            {trendValue && (
+                <div className={`flex items-center gap-1 text-xs font-medium ${
+                    trend === "up" ? "text-emerald-400" : trend === "down" ? "text-rose-400" : "text-muted-foreground"
+                }`}>
+                    {trend === "up" && <ArrowUpRight className="h-3 w-3" />}
+                    {trend === "down" && <ArrowDownRight className="h-3 w-3" />}
+                    {trendValue}
+                </div>
+            )}
+        </div>
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</p>
+        <p className="text-3xl font-bold text-white">
+            {typeof value === "number" ? value.toLocaleString("de-DE") : value}
+        </p>
+    </motion.div>
+);
 
 const QuickStat = ({ title, value }: { title: string, value: string }) => (
     <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex flex-col justify-center">
@@ -215,19 +273,51 @@ const QuickStat = ({ title, value }: { title: string, value: string }) => (
     </div>
 );
 
-const ModuleRow = ({ name, active }: { name: string, active: boolean }) => (
-    <div className="flex items-center justify-between p-3 rounded-xl bg-white/5 border border-white/5 group hover:bg-white/10 transition-all">
-        <span className="text-sm font-bold text-white/80">{name}</span>
-        {active ? (
-            <div className="flex items-center gap-1.5 text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                <CheckCircle className="w-3 h-3" />
-                <span className="text-[9px] font-black uppercase tracking-widest">Active</span>
+const ModuleCard = ({
+    name,
+    description,
+    icon: Icon,
+    active,
+    onClick,
+}: {
+    name: string;
+    description: string;
+    icon: React.ElementType;
+    active: boolean | null;
+    onClick: () => void;
+}) => (
+    <button
+        type="button"
+        onClick={onClick}
+        className="group rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-left transition hover:border-primary/40 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+        <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+                <div className="rounded-xl border border-primary/20 bg-primary/10 p-2 text-primary">
+                    <Icon className="h-5 w-5" />
+                </div>
+                <div>
+                    <h3 className="font-bold text-white">{name}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
+                </div>
             </div>
-        ) : (
-            <div className="flex items-center gap-1.5 text-rose-500 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20">
-                <XCircle className="w-3 h-3" />
-                <span className="text-[9px] font-black uppercase tracking-widest">Disabled</span>
-            </div>
-        )}
-    </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1 group-hover:text-primary" />
+        </div>
+        <div className="mt-4">
+            <ModuleStatus active={active} />
+        </div>
+    </button>
+);
+
+const ModuleStatus = ({ active }: { active: boolean | null }) => (
+    <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
+        active === null
+            ? "border-white/10 bg-white/5 text-muted-foreground"
+            : active
+                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+                : "border-white/10 bg-white/5 text-white/50"
+    }`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${active === null ? "bg-white/30" : active ? "bg-emerald-400" : "bg-white/30"}`} />
+        {active === null ? "Status unbekannt" : active ? "Aktiv" : "Inaktiv"}
+    </span>
 );

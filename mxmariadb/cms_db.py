@@ -636,6 +636,31 @@ class CMSDatabase(MariaConnector):
             await conn.commit()
             return True
 
+    async def get_user_privacy_data(self, user_id: int) -> List[Dict[str, Any]]:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    "SELECT * FROM cms_feedback WHERE user_id = %s",
+                    (str(user_id),)
+                )
+                return [dict(row) for row in await cur.fetchall()]
+
+    async def delete_user_privacy_data(self, user_id: int) -> bool:
+        await self.ensure_connection()
+        try:
+            async with self.pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        "DELETE FROM cms_feedback WHERE user_id = %s",
+                        (str(user_id),)
+                    )
+                await conn.commit()
+            return True
+        except Exception:
+            logger.exception("Could not delete user feedback data")
+            return False
+
     async def get_all_feedback(self):
         async with self.pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cur:

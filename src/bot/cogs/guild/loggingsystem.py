@@ -26,15 +26,14 @@ class Logging(ezcord.Cog):
 
         # Improved caching system
         self._edit_tasks: Dict[int, asyncio.Task] = {}
-        self._bulk_deletes: Dict[int, Dict[str, any]] = {}
         self._voice_cache: Dict[int, Dict[int, Optional[discord.VoiceState]]] = {}
+        self._forum_send_locks: Dict[tuple, asyncio.Lock] = {}
+        self._db_init_lock = asyncio.Lock()
+        self._db_initialized = False
         
         # Configuration
         self.config = {
             'edit_debounce_time': 3.0,      # Sekunden
-            'bulk_delete_threshold': 3,     # Anzahl für Bulk-Erkennung
-            'bulk_delete_window': 2.0,      # Sekunden Zeitfenster
-            'max_content_length': 1500,     # Max Content-Länge in Embeds
             'max_embed_fields': 25,         # Discord Limit
             'cleanup_interval': 300,        # 5 Minuten Cache-Cleanup
             'max_attachment_display': 5,    # Max Attachments in Embed
@@ -105,20 +104,6 @@ class Logging(ezcord.Cog):
                 del self._edit_tasks[msg_id]
                 cleanup_count += 1
 
-            # Bulk Delete Cache bereinigen (älter als 5 Minuten)
-            current_time = discord.utils.utcnow()
-            expired_guilds = []
-            
-            for guild_id, data in self._bulk_deletes.items():
-                if 'timestamp' in data:
-                    age = (current_time - data['timestamp']).total_seconds()
-                    if age > 300:  # 5 Minuten
-                        expired_guilds.append(guild_id)
-            
-            for guild_id in expired_guilds:
-                del self._bulk_deletes[guild_id]
-                cleanup_count += 1
-
             # Voice Cache für offline Mitglieder bereinigen
             for guild_id in list(self._voice_cache.keys()):
                 guild = self.bot.get_guild(guild_id)
@@ -144,54 +129,115 @@ class Logging(ezcord.Cog):
             logger.error(f"Cache cleanup error: {e}")
             self._stats['errors'] += 1
 
+    async def _ensure_database_initialized(self):
+        if self._db_initialized:
+            return
+
+        async with self._db_init_lock:
+            if not self._db_initialized:
+                await self.db.ensure_connection()
+                self._db_initialized = True
+
+    async def _send_to_forum(
+        self,
+        forum: discord.ForumChannel,
+        guild_id: int,
+        embed: discord.Embed,
+        log_type: str,
+    ):
+        lock_key = (guild_id, forum.id, log_type)
+        lock = self._forum_send_locks.setdefault(lock_key, asyncio.Lock())
+
+        async with lock:
+            thread_id = await self.db.get_forum_thread(guild_id, forum.id, log_type)
+            thread = None
+
+            if thread_id:
+                thread = self.bot.get_channel(thread_id)
+                if thread is None:
+                    try:
+                        thread = await self.bot.fetch_channel(thread_id)
+                    except discord.NotFound:
+                        await self.db.remove_forum_thread(guild_id, forum.id, log_type)
+
+                if thread and (
+                    not isinstance(thread, discord.Thread)
+                    or thread.parent_id != forum.id
+                ):
+                    await self.db.remove_forum_thread(guild_id, forum.id, log_type)
+                    thread = None
+
+            if thread:
+                try:
+                    if thread.archived or thread.locked:
+                        await thread.edit(
+                            archived=False,
+                            locked=False,
+                            reason="Reopen ManagerX logging thread",
+                        )
+                    await thread.send(embed=embed)
+                    return
+                except discord.NotFound:
+                    await self.db.remove_forum_thread(guild_id, forum.id, log_type)
+
+            thread_name = {
+                "members": "Mitglieder",
+                "messages": "Nachrichten",
+                "moderation": "Moderation",
+                "server": "Server-Ereignisse",
+                "voice": "Sprachkanäle",
+                "general": "Allgemeine Logs",
+            }.get(log_type, f"{log_type.title()}-Logs")
+            thread = await forum.create_thread(
+                name=thread_name,
+                embed=embed,
+                auto_archive_duration=10080,
+            )
+            await self.db.set_forum_thread(guild_id, forum.id, log_type, thread.id)
+
     async def send_log(self, guild_id: int, embed: discord.Embed, log_type: str = "general") -> bool:
-        """Verbesserte Log-Versendung mit Retry-Logik"""
+        """Send a log to its configured channel or persistent forum thread."""
         try:
+            await self._ensure_database_initialized()
             channel_id = await self.db.get_log_channel(guild_id, log_type)
+            if not channel_id and log_type != "general":
+                channel_id = await self.db.get_log_channel(guild_id, "general")
             if not channel_id:
                 return False
 
             channel = self.bot.get_channel(channel_id)
             if not channel:
-                # Channel nicht mehr vorhanden, aus DB entfernen
-                await self.db.remove_log_channel(guild_id, log_type)
-                logger.warning(f"Removed invalid channel {channel_id} for guild {guild_id}")
+                channel = await self.bot.fetch_channel(channel_id)
+
+            while len(embed) > 6000 and embed.fields:
+                embed.remove_field(-1)
+            if len(embed) > 6000:
+                embed.description = self._truncate_content(embed.description or "", 4000)
+
+            if isinstance(channel, discord.ForumChannel):
+                await self._send_to_forum(channel, guild_id, embed, log_type)
+            elif isinstance(channel, discord.TextChannel):
+                await channel.send(embed=embed)
+            else:
+                logger.error(
+                    "Invalid logging destination type %s for guild %s",
+                    type(channel).__name__,
+                    guild_id,
+                )
                 return False
 
-            # Embed validieren und anpassen
-            if len(embed) > 6000:  # Discord Limit
-                embed.description = "⚠️ Inhalt zu lang für Anzeige"
-                # Felder reduzieren falls nötig
-                while len(embed.fields) > 10:
-                    embed.remove_field(-1)
-
-            # Embed senden
-            await channel.send(embed=embed)
             self._stats['logs_sent'] += 1
             return True
 
         except discord.Forbidden:
-            logger.warning(f"No permission for log channel in guild {guild_id}")
-            await self.db.remove_log_channel(guild_id, log_type)
+            logger.error(f"Missing permissions for log destination in guild {guild_id}")
             return False
         except discord.NotFound:
-            logger.warning(f"Log channel not found in guild {guild_id}")
-            await self.db.remove_log_channel(guild_id, log_type)
+            logger.error(f"Log destination not found in guild {guild_id}")
             return False
         except discord.HTTPException as e:
             if e.code == 50035:  # Invalid form body
                 logger.error(f"Invalid embed content for guild {guild_id}: {e}")
-                # Fallback embed senden
-                try:
-                    fallback_embed = discord.Embed(
-                        title="⚠️ Log-Fehler",
-                        description="Originale Log-Nachricht konnte nicht angezeigt werden (zu lang oder ungültig)",
-                        color=discord.Color.orange(),
-                        timestamp=discord.utils.utcnow()
-                    )
-                    await channel.send(embed=fallback_embed)
-                except:
-                    pass
             else:
                 logger.error(f"HTTP error sending log to guild {guild_id}: {e}")
         except Exception as e:
@@ -260,19 +306,15 @@ class Logging(ezcord.Cog):
         
         return f"{truncated}..."
 
-    def _format_content_for_embed(self, content: str, escape_markdown: bool = True) -> str:
-        """Formatiert Content sicher für Embeds"""
+    def _add_content_fields(self, embed: discord.Embed, label: str, content: str):
         if not content:
-            return "*Leer*"
-        
-        content = self._truncate_content(content)
-        
-        if escape_markdown:
-            # Escape problematische Zeichen
-            content = content.replace("```", "'''")
-            content = content.replace("`", "'")
-        
-        return f"```\n{content}\n```"
+            embed.add_field(name=label, value="*Leer*", inline=False)
+            return
+
+        chunks = [content[index:index + 900] for index in range(0, len(content), 900)]
+        for index, chunk in enumerate(chunks, start=1):
+            field_name = f"{label} ({index}/{len(chunks)})" if len(chunks) > 1 else label
+            embed.add_field(name=field_name, value=chunk, inline=False)
 
     # =============================================================================
     # SLASH COMMANDS - Improved
@@ -285,11 +327,12 @@ class Logging(ezcord.Cog):
     async def set_log_channel(self, ctx, 
                               channel: discord.TextChannel,
                               log_type: discord.Option(str, 
-                                                       choices=["general", "moderation", "voice", "messages", "all"],
+                                                                         choices=["general", "members", "moderation", "server", "voice", "messages", "all"],
                                                        description="Art der Logs", 
                                                        default="general")):
         """Verbesserte Log-Channel Konfiguration"""
         try:
+            await self._ensure_database_initialized()
             # Berechtigungen prüfen
             perms = channel.permissions_for(ctx.guild.me)
             if not perms.send_messages:
@@ -312,7 +355,7 @@ class Logging(ezcord.Cog):
 
             if log_type == "all":
                 # Alle Log-Typen setzen
-                types = ["general", "moderation", "voice", "messages"]
+                types = ["members", "moderation", "server", "voice", "messages"]
                 for lt in types:
                     await self.db.set_log_channel(ctx.guild.id, channel.id, lt)
                 
@@ -342,7 +385,7 @@ class Logging(ezcord.Cog):
                 timestamp=discord.utils.utcnow()
             )
             test_embed.set_footer(text="Dies ist eine Test-Nachricht")
-            await self.send_log(ctx.guild.id, test_embed, "general" if log_type == "all" else log_type)
+            await self.send_log(ctx.guild.id, test_embed, "server" if log_type == "all" else log_type)
 
         except Exception as e:
             embed = discord.Embed(
@@ -357,10 +400,11 @@ class Logging(ezcord.Cog):
     @discord.default_permissions(administrator=True)
     async def remove_log_channel(self, ctx,
                                  log_type: discord.Option(str,
-                                                          choices=["general", "moderation", "voice", "messages", "all"],
+                                                          choices=["general", "members", "moderation", "server", "voice", "messages", "all"],
                                                           description="Art der Logs", default="all")):
         """Entfernt Log-Channel Konfiguration"""
         try:
+            await self._ensure_database_initialized()
             if log_type == "all":
                 deleted_count = await self.db.remove_all_log_channels(ctx.guild.id)
                 description = f"Alle Log-Channels wurden entfernt. ({deleted_count} Einträge)"
@@ -394,6 +438,7 @@ class Logging(ezcord.Cog):
     async def log_status(self, ctx):
         """Verbesserter Log-Status mit mehr Details"""
         try:
+            await self._ensure_database_initialized()
             channels = await self.db.get_all_log_channels(ctx.guild.id)
             stats = await self.db.get_statistics()
 
@@ -440,8 +485,8 @@ class Logging(ezcord.Cog):
             embed.add_field(
                 name="🗄️ Cache Status", 
                 value=f"Edit Tasks: **{len(self._edit_tasks)}**\n" +
-                      f"Bulk Deletes: **{len(self._bulk_deletes)}**\n" +
-                      f"Voice Cache: **{voice_cache_size}**", 
+                      f"Voice Cache: **{voice_cache_size}**\n" +
+                      f"Forum Threads: **{len(self._forum_send_locks)}**",
                 inline=True
             )
 
@@ -555,7 +600,7 @@ class Logging(ezcord.Cog):
                 extra_fields
             )
 
-            await self.send_log(member.guild.id, embed, "general")
+            await self.send_log(member.guild.id, embed, "members")
 
         except Exception as e:
             logger.error(f"Error in on_member_join: {e}")
@@ -600,7 +645,44 @@ class Logging(ezcord.Cog):
                 extra_fields
             )
 
-            await self.send_log(member.guild.id, embed, "general")
+            await self.send_log(member.guild.id, embed, "members")
+
+            bot_member = member.guild.me
+            if bot_member and bot_member.guild_permissions.view_audit_log:
+                try:
+                    async for entry in member.guild.audit_logs(
+                        limit=5,
+                        action=discord.AuditLogAction.kick,
+                    ):
+                        target = entry.target
+                        age = (discord.utils.utcnow() - entry.created_at).total_seconds()
+                        if getattr(target, "id", None) != member.id or age > 10:
+                            continue
+
+                        kick_embed = discord.Embed(
+                            title="👢 Mitglied gekickt",
+                            color=discord.Color.dark_red(),
+                            timestamp=entry.created_at,
+                        )
+                        kick_embed.add_field(
+                            name="Mitglied",
+                            value=f"{member.mention}\n`{member}`",
+                            inline=True,
+                        )
+                        if entry.user:
+                            kick_embed.add_field(
+                                name="Moderator",
+                                value=f"{entry.user.mention}\n`{entry.user}`",
+                                inline=True,
+                            )
+                        if entry.reason:
+                            kick_embed.add_field(name="Grund", value=entry.reason[:1024], inline=False)
+                        await self.send_log(member.guild.id, kick_embed, "moderation")
+                        break
+                except discord.Forbidden:
+                    logger.warning("Missing View Audit Log permission for guild %s", member.guild.id)
+                except discord.HTTPException:
+                    logger.exception("Could not inspect kick audit log for guild %s", member.guild.id)
 
         except Exception as e:
             logger.error(f"Error in on_member_remove: {e}")
@@ -608,74 +690,13 @@ class Logging(ezcord.Cog):
 
     @commands.Cog.listener()
     async def on_message_delete(self, message: discord.Message):
-        """Stark verbessertes Message Delete Logging mit Bulk-Detection"""
+        """Log cached deleted messages, including their content and attachments."""
         try:
-            if message.author.bot or not message.guild:
+            if not message.guild:
                 return
 
             self._stats['events_processed'] += 1
             guild_id = message.guild.id
-
-            # Bulk Delete Detection
-            current_time = discord.utils.utcnow()
-            
-            if guild_id not in self._bulk_deletes:
-                self._bulk_deletes[guild_id] = {
-                    'messages': set(),
-                    'timestamp': current_time,
-                    'channels': set()
-                }
-
-            bulk_data = self._bulk_deletes[guild_id]
-            
-            # Reset wenn zu alt
-            if (current_time - bulk_data['timestamp']).total_seconds() > self.config['bulk_delete_window']:
-                bulk_data['messages'].clear()
-                bulk_data['channels'].clear()
-                bulk_data['timestamp'] = current_time
-
-            bulk_data['messages'].add(message.id)
-            bulk_data['channels'].add(message.channel.id)
-
-            # Kurz warten um weitere Deletes zu erfassen
-            await asyncio.sleep(0.3)
-
-            # Bulk Delete Check
-            if len(bulk_data['messages']) >= self.config['bulk_delete_threshold']:
-                embed = discord.Embed(
-                    title="🗑️ Bulk-Löschung erkannt",
-                    description=f"**{len(bulk_data['messages'])}** Nachrichten wurden in kurzer Zeit gelöscht",
-                    color=discord.Color.dark_red(),
-                    timestamp=discord.utils.utcnow()
-                )
-                
-                # Channel Info
-                affected_channels = []
-                for ch_id in bulk_data['channels']:
-                    channel = self.bot.get_channel(ch_id)
-                    if channel:
-                        affected_channels.append(channel.mention)
-                
-                if affected_channels:
-                    embed.add_field(
-                        name="📍 Betroffene Channels", 
-                        value="\n".join(affected_channels[:5]), 
-                        inline=False
-                    )
-
-                embed.add_field(name="⏱️ Zeitfenster", value=f"< {self.config['bulk_delete_window']}s", inline=True)
-                embed.add_field(name="🔍 Hinweis", value="Mögliche Moderator-Aktion oder Bot-Cleanup", inline=True)
-
-                await self.send_log(guild_id, embed, "messages")
-                
-                # Cache zurücksetzen
-                bulk_data['messages'].clear()
-                bulk_data['channels'].clear()
-                return
-
-            # Normale Delete-Behandlung
-            if message.id not in bulk_data['messages']:
-                return  # Bereits als Bulk verarbeitet
 
             embed = discord.Embed(
                 title="🗑️ Nachricht gelöscht",
@@ -702,11 +723,7 @@ class Logging(ezcord.Cog):
 
             # Content
             if message.content:
-                embed.add_field(
-                    name="💬 Inhalt", 
-                    value=self._format_content_for_embed(message.content), 
-                    inline=False
-                )
+                self._add_content_fields(embed, "💬 Inhalt", message.content)
 
             # Attachments
             if message.attachments:
@@ -745,21 +762,132 @@ class Logging(ezcord.Cog):
             embed.set_footer(text=f"Message ID: {message.id} | User ID: {message.author.id}")
 
             await self.send_log(guild_id, embed, "messages")
-            
-            # Message aus bulk cache entfernen
-            if message.id in bulk_data['messages']:
-                bulk_data['messages'].discard(message.id)
 
         except Exception as e:
             logger.error(f"Error in on_message_delete: {e}")
             self._stats['errors'] += 1
 
     @commands.Cog.listener()
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent):
+        if payload.cached_message is not None or not payload.guild_id:
+            return
+
+        guild = self.bot.get_guild(payload.guild_id)
+        if not guild:
+            return
+
+        channel = guild.get_channel(payload.channel_id)
+        embed = discord.Embed(
+            title="🗑️ Nachricht gelöscht",
+            description="Der Nachrichteninhalt war beim Löschen nicht mehr im Cache verfügbar.",
+            color=discord.Color.red(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(
+            name="📍 Channel",
+            value=channel.mention if channel else f"`{payload.channel_id}`",
+            inline=True,
+        )
+        embed.set_footer(text=f"Message ID: {payload.message_id}")
+        await self.send_log(guild.id, embed, "messages")
+
+    @commands.Cog.listener()
+    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent):
+        guild = self.bot.get_guild(payload.guild_id)
+        if not guild:
+            return
+
+        channel = guild.get_channel(payload.channel_id)
+        cached_count = len(payload.cached_messages)
+        displayed_messages = payload.cached_messages[:5]
+        embed = discord.Embed(
+            title="🗑️ Mehrere Nachrichten gelöscht",
+            description=(
+                f"**{len(payload.message_ids)}** Nachrichten wurden gelöscht."
+                f"\nInhalt im Cache: **{cached_count}**."
+            ),
+            color=discord.Color.dark_red(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(
+            name="📍 Channel",
+            value=channel.mention if channel else f"`{payload.channel_id}`",
+            inline=True,
+        )
+        for message in displayed_messages:
+            content = self._truncate_content(message.content or "*Kein Textinhalt*", 700)
+            embed.add_field(
+                name=f"{message.author} (`{message.author.id}`)",
+                value=f"Nachrichten-ID: `{message.id}`\n{content}",
+                inline=False,
+            )
+        if cached_count > len(displayed_messages):
+            embed.add_field(
+                name="Weitere gecachte Inhalte",
+                value=f"{cached_count - len(displayed_messages)} weitere Nachrichten wurden nicht einzeln angezeigt.",
+                inline=False,
+            )
+        embed.set_footer(text="Nicht gecachte Nachrichtentexte sind von Discord nicht abrufbar.")
+        await self.send_log(guild.id, embed, "messages")
+
+    @commands.Cog.listener()
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent):
+        if payload.cached_message is not None or not payload.guild_id:
+            return
+
+        guild = self.bot.get_guild(payload.guild_id)
+        if not guild:
+            return
+
+        channel = guild.get_channel(payload.channel_id)
+        message = None
+        if channel and hasattr(channel, "fetch_message"):
+            try:
+                message = await channel.fetch_message(payload.message_id)
+            except (discord.Forbidden, discord.NotFound):
+                pass
+
+        content = message.content if message else payload.data.get("content")
+        author = message.author if message else None
+        jump_url = (
+            message.jump_url
+            if message
+            else f"https://discord.com/channels/{payload.guild_id}/{payload.channel_id}/{payload.message_id}"
+        )
+        embed = discord.Embed(
+            title="✏️ Nachricht bearbeitet",
+            description="Der vorherige Inhalt war beim Bearbeiten nicht mehr im Cache verfügbar.",
+            color=discord.Color.yellow(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(
+            name="📍 Channel",
+            value=channel.mention if channel else f"`{payload.channel_id}`",
+            inline=True,
+        )
+        embed.add_field(name="🔗 Nachricht", value=f"[Zur Nachricht]({jump_url})", inline=True)
+        if author:
+            embed.add_field(name="👤 Author", value=f"{author.mention}\n`{author}`", inline=True)
+            embed.set_author(name=author.display_name, icon_url=author.display_avatar.url)
+        if content:
+            self._add_content_fields(embed, "📝 Aktueller Inhalt", content)
+        embed.set_footer(text=f"Message ID: {payload.message_id}")
+        await self.send_log(guild.id, embed, "messages")
+
+    @commands.Cog.listener()
     async def on_message_edit(self, before: discord.Message, after: discord.Message):
-        """Verbessertes Message Edit Logging mit intelligentem Debouncing"""
+        """Debounce rapid changes while recording content and attachment updates."""
         try:
-            if (before.author.bot or not before.guild or 
-                before.content == after.content or not before.content):
+            attachments_before = {attachment.id for attachment in before.attachments}
+            attachments_after = {attachment.id for attachment in after.attachments}
+            if (
+                not before.guild
+                or (
+                    before.content == after.content
+                    and attachments_before == attachments_after
+                    and before.embeds == after.embeds
+                )
+            ):
                 return
 
             self._stats['events_processed'] += 1
@@ -826,31 +954,23 @@ class Logging(ezcord.Cog):
                 inline=True
             )
 
-            # Content Comparison - intelligenter
-            before_content = self._truncate_content(before.content or "", 700)
-            after_content = self._truncate_content(after.content or "", 700)
+            self._add_content_fields(embed, "📝 Vorher", before.content or "")
+            self._add_content_fields(embed, "📝 Nachher", after.content or "")
 
-            if len(before_content) + len(after_content) < 2000:
+            before_attachments = {attachment.id: attachment.filename for attachment in before.attachments}
+            after_attachments = {attachment.id: attachment.filename for attachment in after.attachments}
+            if before_attachments != after_attachments:
+                removed = [name for attachment_id, name in before_attachments.items() if attachment_id not in after_attachments]
+                added = [name for attachment_id, name in after_attachments.items() if attachment_id not in before_attachments]
+                attachment_changes = []
+                if removed:
+                    attachment_changes.append("Entfernt: " + ", ".join(removed[:5]))
+                if added:
+                    attachment_changes.append("Hinzugefügt: " + ", ".join(added[:5]))
                 embed.add_field(
-                    name="📝 Vorher", 
-                    value=self._format_content_for_embed(before_content, escape_markdown=True), 
-                    inline=False
-                )
-                embed.add_field(
-                    name="📝 Nachher", 
-                    value=self._format_content_for_embed(after_content, escape_markdown=True), 
-                    inline=False
-                )
-            else:
-                # Zu lang - nur Änderungsinfo
-                char_diff = len(after.content) - len(before.content)
-                diff_text = f"**Zeichen-Änderung:** {char_diff:+d}\n"
-                diff_text += f"**Länge:** {len(before.content)} → {len(after.content)}"
-                
-                embed.add_field(
-                    name="📊 Änderungsinfo", 
-                    value=diff_text, 
-                    inline=False
+                    name="📎 Anhänge geändert",
+                    value="\n".join(attachment_changes)[:1024],
+                    inline=False,
                 )
 
             # Timestamp der ursprünglichen Nachricht
@@ -1128,7 +1248,12 @@ class Logging(ezcord.Cog):
             embed.set_author(name=after.display_name, icon_url=after.display_avatar.url)
             embed.set_footer(text=f"User ID: {after.id}")
 
-            await self.send_log(after.guild.id, embed, "general")
+            timeout_changed = before.timed_out_until != after.timed_out_until
+            await self.send_log(
+                after.guild.id,
+                embed,
+                "moderation" if timeout_changed else "members",
+            )
 
         except Exception as e:
             logger.error(f"Error in on_member_update: {e}")
@@ -1198,7 +1323,7 @@ class Logging(ezcord.Cog):
                 )
 
             embed.set_footer(text=f"Channel ID: {channel.id}")
-            await self.send_log(channel.guild.id, embed, "general")
+            await self.send_log(channel.guild.id, embed, "server")
 
         except Exception as e:
             logger.error(f"Error in on_guild_channel_create: {e}")
@@ -1254,11 +1379,123 @@ class Logging(ezcord.Cog):
                 )
 
             embed.set_footer(text=f"Channel ID: {channel.id}")
-            await self.send_log(channel.guild.id, embed, "general")
+            await self.send_log(channel.guild.id, embed, "server")
 
         except Exception as e:
             logger.error(f"Error in on_guild_channel_delete: {e}")
             self._stats['errors'] += 1
+
+    @commands.Cog.listener()
+    async def on_guild_channel_update(self, before, after):
+        changes = []
+        if before.name != after.name:
+            changes.append(f"**Name:** `{before.name}` → `{after.name}`")
+        if getattr(before, "category", None) != getattr(after, "category", None):
+            old_category = before.category.name if getattr(before, "category", None) else "Keine"
+            new_category = after.category.name if getattr(after, "category", None) else "Keine"
+            changes.append(f"**Kategorie:** {old_category} → {new_category}")
+        if getattr(before, "topic", None) != getattr(after, "topic", None):
+            changes.append(
+                f"**Thema:** {self._truncate_content(before.topic or 'Keines', 400)} → "
+                f"{self._truncate_content(after.topic or 'Keines', 400)}"
+            )
+        if getattr(before, "slowmode_delay", None) != getattr(after, "slowmode_delay", None):
+            changes.append(
+                f"**Slowmode:** {getattr(before, 'slowmode_delay', 0)}s → "
+                f"{getattr(after, 'slowmode_delay', 0)}s"
+            )
+        if before.overwrites != after.overwrites:
+            changes.append("**Berechtigungsüberschreibungen:** geändert")
+        if not changes:
+            return
+
+        embed = discord.Embed(
+            title="✏️ Channel geändert",
+            description="\n".join(changes)[:4000],
+            color=discord.Color.orange(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(name="Channel", value=f"{after.mention}\n`{after.id}`", inline=False)
+        await self.send_log(after.guild.id, embed, "server")
+
+    @commands.Cog.listener()
+    async def on_guild_role_create(self, role: discord.Role):
+        embed = discord.Embed(
+            title="➕ Rolle erstellt",
+            color=discord.Color.green(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(name="Rolle", value=f"{role.mention}\n`{role.name}`", inline=True)
+        embed.add_field(name="Berechtigungen", value=f"`{role.permissions.value}`", inline=True)
+        embed.set_footer(text=f"Role ID: {role.id}")
+        await self.send_log(role.guild.id, embed, "server")
+
+    @commands.Cog.listener()
+    async def on_guild_role_delete(self, role: discord.Role):
+        embed = discord.Embed(
+            title="➖ Rolle gelöscht",
+            color=discord.Color.red(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(name="Rolle", value=f"`{role.name}`", inline=True)
+        embed.add_field(name="Berechtigungen", value=f"`{role.permissions.value}`", inline=True)
+        embed.set_footer(text=f"Role ID: {role.id}")
+        await self.send_log(role.guild.id, embed, "server")
+
+    @commands.Cog.listener()
+    async def on_guild_role_update(self, before: discord.Role, after: discord.Role):
+        changes = []
+        if before.name != after.name:
+            changes.append(f"**Name:** `{before.name}` → `{after.name}`")
+        if before.permissions != after.permissions:
+            changes.append(
+                f"**Berechtigungen:** `{before.permissions.value}` → `{after.permissions.value}`"
+            )
+        if before.color != after.color:
+            changes.append(f"**Farbe:** `{before.color}` → `{after.color}`")
+        if before.hoist != after.hoist:
+            changes.append(f"**Separat anzeigen:** {before.hoist} → {after.hoist}")
+        if before.mentionable != after.mentionable:
+            changes.append(f"**Erwähnbar:** {before.mentionable} → {after.mentionable}")
+        if not changes:
+            return
+
+        embed = discord.Embed(
+            title="✏️ Rolle geändert",
+            description="\n".join(changes)[:4000],
+            color=discord.Color.orange(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(name="Rolle", value=f"{after.mention}\n`{after.id}`", inline=False)
+        await self.send_log(after.guild.id, embed, "server")
+
+    @commands.Cog.listener()
+    async def on_guild_update(self, before: discord.Guild, after: discord.Guild):
+        changes = []
+        if before.name != after.name:
+            changes.append(f"**Name:** `{before.name}` → `{after.name}`")
+        if before.description != after.description:
+            changes.append(
+                f"**Beschreibung:** {self._truncate_content(before.description or 'Keine', 500)} → "
+                f"{self._truncate_content(after.description or 'Keine', 500)}"
+            )
+        if before.verification_level != after.verification_level:
+            changes.append(
+                f"**Verifizierungsstufe:** {before.verification_level} → {after.verification_level}"
+            )
+        if before.icon != after.icon:
+            changes.append("**Server-Icon:** geändert")
+        if not changes:
+            return
+
+        embed = discord.Embed(
+            title="⚙️ Server-Einstellungen geändert",
+            description="\n".join(changes)[:4000],
+            color=discord.Color.blue(),
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.set_footer(text=f"Guild ID: {after.id}")
+        await self.send_log(after.id, embed, "server")
 
     # =============================================================================
     # BAN/KICK EVENTS
@@ -1417,7 +1654,7 @@ class Logging(ezcord.Cog):
                 embed.set_author(name=invite.inviter.display_name, icon_url=invite.inviter.display_avatar.url)
 
             embed.set_footer(text=f"Invite Code: {invite.code}")
-            await self.send_log(invite.guild.id, embed, "general")
+            await self.send_log(invite.guild.id, embed, "server")
 
         except Exception as e:
             logger.error(f"Error in on_invite_create: {e}")
@@ -1455,7 +1692,7 @@ class Logging(ezcord.Cog):
                 )
 
             embed.set_footer(text=f"Invite Code: {invite.code}")
-            await self.send_log(invite.guild.id, embed, "general")
+            await self.send_log(invite.guild.id, embed, "server")
 
         except Exception as e:
             logger.error(f"Error in on_invite_delete: {e}")

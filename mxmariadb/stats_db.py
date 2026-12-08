@@ -392,6 +392,26 @@ class StatsDB(MariaConnector):
                 logger.error(f"get_global_user_info fehlgeschlagen: {e}")
                 return None
 
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        await self.ensure_connection()
+        tables = (
+            "messages",
+            "voice_sessions",
+            "global_user_levels",
+            "user_achievements",
+            "active_voice_sessions",
+        )
+        data = {}
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                for table in tables:
+                    await cur.execute(
+                        f"SELECT * FROM {table} WHERE user_id = %s",
+                        (user_id,)
+                    )
+                    data[table] = [dict(row) for row in await cur.fetchall()]
+        return data
+
     async def get_leaderboard(self, limit: int = 10, guild_id: Optional[int] = None,
                               bot=None) -> List[Tuple]:
         await self.ensure_connection()

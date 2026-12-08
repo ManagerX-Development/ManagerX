@@ -383,6 +383,25 @@ class LevelDatabase(MariaConnector):
 
     # --- Maintenance ---
 
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        await self._ensure_initialized()
+        tables = {
+            "user_levels": "user_id",
+            "achievements_level": "user_id",
+            "xp_boosts": "user_id",
+            "temporary_roles": "user_id",
+        }
+        data = {}
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                for table, column in tables.items():
+                    await cur.execute(
+                        f"SELECT * FROM {table} WHERE {column} = %s",
+                        (user_id,)
+                    )
+                    data[table] = [dict(row) for row in await cur.fetchall()]
+        return data
+
     async def delete_user_data(self, user_id: int) -> bool:
         await self._ensure_initialized()
         try:

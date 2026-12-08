@@ -53,6 +53,19 @@ class WarnSystem(ezcord.Cog, group="moderation"):
         # Cache für bessere Performance
         self._warn_cache = {}
 
+    async def _log_moderation_action(self, guild_id: int, title: str, description: str):
+        logging_cog = self.bot.get_cog("Logging")
+        if logging_cog is None:
+            return
+
+        embed = discord.Embed(
+            title=title,
+            description=description,
+            color=WARN_COLOR,
+            timestamp=discord.utils.utcnow(),
+        )
+        await logging_cog.send_log(guild_id, embed, "moderation")
+
     def _has_moderate_permissions(self, member: discord.Member) -> bool:
         """Überprüft ob ein Member Moderationsrechte hat"""
         return (
@@ -176,6 +189,13 @@ class WarnSystem(ezcord.Cog, group="moderation"):
             # Erfolgs-Embed
             success_embed = self._create_warn_embed("warn", ctx.author, user, reason, timestamp)
             await ctx.respond(embed=success_embed, ephemeral=True)
+            await self._log_moderation_action(
+                ctx.guild.id,
+                "Verwarnung erstellt",
+                f"**Mitglied:** {user.mention} (`{user.id}`)\n"
+                f"**Moderator:** {ctx.author.mention} (`{ctx.author.id}`)\n"
+                f"**Grund:** {reason}",
+            )
 
             # Optional: DM an verwarnten User senden
             try:
@@ -358,6 +378,13 @@ class WarnSystem(ezcord.Cog, group="moderation"):
             # Erfolgs-Embed
             removal_embed = self._create_warn_embed("unwarn", ctx.author, None, None, None, warn_id)
             await ctx.respond(embed=removal_embed, ephemeral=True)
+            await self._log_moderation_action(
+                ctx.guild.id,
+                "Verwarnung entfernt",
+                f"**Verwarnungs-ID:** `{warn_id}`\n"
+                f"**Mitglied-ID:** `{user_id}`\n"
+                f"**Moderator:** {ctx.author.mention} (`{ctx.author.id}`)",
+            )
 
         except Exception as e:
             embed = self._create_error_embed(
@@ -544,6 +571,15 @@ class ClearWarningsConfirmView(discord.ui.View):
                 item.disabled = True
 
             await interaction.response.edit_message(embed=success_embed, view=self)
+            if deleted_count > 0:
+                await self.cog._log_moderation_action(
+                    interaction.guild.id,
+                    "Verwarnungen gelöscht",
+                    f"**Mitglied:** {self.target_user.mention} (`{self.target_user.id}`)\n"
+                    f"**Anzahl:** {deleted_count}\n"
+                    f"**Moderator:** {self.moderator.mention} (`{self.moderator.id}`)\n"
+                    f"**Grund:** {self.reason}",
+                )
 
         except Exception as e:
             error_embed = discord.Embed(

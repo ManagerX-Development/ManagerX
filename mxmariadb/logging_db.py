@@ -29,6 +29,18 @@ class LoggingDatabase(MariaConnector):
                             INDEX idx_channel_id    (channel_id)
                         )
                     ''')
+                    await cur.execute('''
+                        CREATE TABLE IF NOT EXISTS log_forum_threads (
+                            guild_id   BIGINT      NOT NULL,
+                            channel_id BIGINT      NOT NULL,
+                            log_type   VARCHAR(50) NOT NULL,
+                            thread_id  BIGINT      NOT NULL,
+                            created_at DATETIME    DEFAULT CURRENT_TIMESTAMP,
+                            updated_at DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                            PRIMARY KEY (guild_id, channel_id, log_type),
+                            INDEX idx_forum_thread (thread_id)
+                        )
+                    ''')
                 await conn.commit()
             logger.info("LoggingDatabase: Tabellen initialisiert.")
         except Exception as e:
@@ -112,6 +124,61 @@ class LoggingDatabase(MariaConnector):
                 ''', (guild_id, log_type))
                 row = await cur.fetchone()
                 return row[0] if row else None
+
+    async def replace_log_channels(self, guild_id: int, channels: Dict[str, int]) -> None:
+        """Replace all enabled log destinations for a guild atomically."""
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    'DELETE FROM log_channels WHERE guild_id = %s',
+                    (guild_id,))
+                if channels:
+                    await cur.executemany(
+                        '''
+                        INSERT INTO log_channels (guild_id, log_type, channel_id, enabled)
+                        VALUES (%s, %s, %s, 1)
+                        ''',
+                        [(guild_id, log_type, channel_id) for log_type, channel_id in channels.items()])
+            await conn.commit()
+
+    async def get_forum_thread(self, guild_id: int, channel_id: int, log_type: str) -> Optional[int]:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    '''
+                    SELECT thread_id FROM log_forum_threads
+                    WHERE guild_id = %s AND channel_id = %s AND log_type = %s
+                    ''',
+                    (guild_id, channel_id, log_type))
+                row = await cur.fetchone()
+                return row[0] if row else None
+
+    async def set_forum_thread(self, guild_id: int, channel_id: int, log_type: str, thread_id: int) -> None:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    '''
+                    INSERT INTO log_forum_threads (guild_id, channel_id, log_type, thread_id)
+                    VALUES (%s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE thread_id = VALUES(thread_id)
+                    ''',
+                    (guild_id, channel_id, log_type, thread_id))
+            await conn.commit()
+
+    async def remove_forum_thread(self, guild_id: int, channel_id: int, log_type: str) -> None:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    '''
+                    DELETE FROM log_forum_threads
+                    WHERE guild_id = %s AND channel_id = %s AND log_type = %s
+                    ''',
+                    (guild_id, channel_id, log_type))
+            await conn.commit()
 
     async def get_all_log_channels(self, guild_id: int) -> Dict[str, int]:
         await self.ensure_connection()

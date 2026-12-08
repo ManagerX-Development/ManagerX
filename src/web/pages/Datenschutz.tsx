@@ -105,13 +105,13 @@ export const Datenschutz = memo(function Datenschutz() {
             {/* GDPR Badge */}
             <div className="p-6 rounded-[2rem] bg-primary/[0.03] border border-primary/20 space-y-3">
               <Lock className="w-7 h-7 text-primary" />
-              <h4 className="text-white font-bold text-sm">DSGVO-konform</h4>
+              <h4 className="text-white font-bold text-sm">Datenschutzinformationen</h4>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Ihre Daten werden ausschließlich in {LEGAL_CONFIG.hosting.location} verarbeitet und gemäß EU-DSGVO behandelt.
+                Die ManagerX-Server werden laut Betreiberangaben in {LEGAL_CONFIG.hosting.location} betrieben. Für Discord-Funktionen gelten zusätzlich die Datenverarbeitungen von Discord.
               </p>
               <div className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[10px] uppercase font-black tracking-widest text-emerald-600">System Secure</span>
+                <ShieldCheck className="w-3 h-3 text-slate-500" />
+                <span className="text-[10px] uppercase font-black tracking-widest text-slate-500">Sicherheitsmaßnahmen</span>
               </div>
               <div className="flex items-center gap-2 pt-1 border-t border-white/5">
                 <Clock className="w-3 h-3 text-slate-600" />
@@ -148,11 +148,11 @@ export const Datenschutz = memo(function Datenschutz() {
             <div className="mt-8 flex flex-wrap gap-3">
               <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500/10 border border-emerald-500/20">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-[11px] font-black uppercase tracking-widest text-emerald-400">DSGVO-konform</span>
+                <span className="text-[11px] font-black uppercase tracking-widest text-emerald-400">Datenschutz</span>
               </div>
               <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/20">
                 <Globe className="w-3.5 h-3.5 text-blue-400" />
-                <span className="text-[11px] font-black uppercase tracking-widest text-blue-400">EU-Datenhaltung</span>
+                <span className="text-[11px] font-black uppercase tracking-widest text-blue-400">Transparente Datenverarbeitung</span>
               </div>
               <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 border border-white/10">
                 <Clock className="w-3.5 h-3.5 text-slate-400" />
@@ -195,11 +195,12 @@ export const Datenschutz = memo(function Datenschutz() {
               <p>Bei der Interaktion mit ManagerX verarbeiten wir ausschließlich die für den Betrieb notwendigen Daten nach dem Grundsatz der Datensparsamkeit (Art. 5 Abs. 1 lit. c DSGVO):</p>
               <div className="mt-6 grid gap-3">
                 {[
-                  { label: "Discord-Benutzer-IDs", desc: "Numerische Identifikatoren zur Zuordnung von Befehlen, Strafen und Statistiken. Keine Klarnamen.", art: "Art. 6 Abs. 1 lit. f" },
+                  { label: "Discord-Benutzer-IDs", desc: "Numerische Identifikatoren zur Zuordnung von Bot-Funktionen, Profilen, Feedback, Moderation und Statistiken.", art: "Art. 6 Abs. 1 lit. f" },
                   { label: "Discord-Server-IDs & Kanal-IDs", desc: "Zur serverseitigen Konfiguration, Logging und Moderation.", art: "Art. 6 Abs. 1 lit. f" },
-                  { label: "Benutzernamen & Avatare (Metadaten)", desc: "Werden temporär zur Darstellung in Embeds und Leaderboards genutzt; keine dauerhafte Speicherung.", art: "Art. 6 Abs. 1 lit. b" },
+                  { label: "Profil- und Feedbackdaten", desc: "Wenn Sie Bot-Profile oder Feedback-Funktionen verwenden, speichern wir die eingegebenen Profilangaben, den Benutzernamen sowie Feedback-Inhalte und Zeitpunkte.", art: "Art. 6 Abs. 1 lit. b" },
+                  { label: "Nachrichteninhalte", desc: "Der Globalchat speichert Nachrichteninhalte und ggf. Anhang-URLs. Das Anti-Spam-System speichert erkannte Nachrichten zur Moderation.", art: "Art. 6 Abs. 1 lit. f" },
                   { label: "Moderationsdaten", desc: "Warnungen, Timeouts, Bans und zugehörige Begründungen zur Aufrechterhaltung der Netzwerksicherheit.", art: "Art. 6 Abs. 1 lit. f" },
-                  { label: "Aktivitäts- & Statistikdaten", desc: "Nachrichten-Zählungen, Voice-Minuten, XP-Werte und Level für das Leveling-System.", art: "Art. 6 Abs. 1 lit. b" },
+                  { label: "Aktivitäts- & Statistikdaten", desc: "Nachrichten-Zählungen, Zeitpunkte, Voice-Sitzungen, XP-Werte, Level und Anti-Spam-Einträge für Bot-Funktionen.", art: "Art. 6 Abs. 1 lit. b" },
                   { label: "Server-Konfigurationsdaten", desc: "Einstellungen zu Kanälen, Rollen, Willkommensnachrichten und Berechtigungen.", art: "Art. 6 Abs. 1 lit. b" },
                   { label: "Web-Dashboard-Sitzungsdaten", desc: "OAuth2-Zugriffstoken von Discord für die Authentifizierung im Dashboard (Sitzungsdauer begrenzt).", art: "Art. 6 Abs. 1 lit. b" },
                 ].map((item, i) => (
@@ -260,12 +261,11 @@ export const Datenschutz = memo(function Datenschutz() {
               <p>Wir speichern personenbezogene Daten nur so lange, wie es der jeweilige Verarbeitungszweck erfordert oder gesetzliche Aufbewahrungsfristen dies vorschreiben:</p>
               <div className="mt-8 relative border-l-2 border-primary/20 ml-4 pl-8 space-y-10">
                 {[
-                  { title: "Aktivitäts-Rohdaten", time: "30 Tage", info: "Rohdaten der Aktivität (z.B. stündliche Nachrichten-Counts) werden nach 30 Tagen gelöscht. Aggregierte Level-Werte bleiben erhalten." },
-                  { title: "System-Log-Dateien", time: "90 Tage", info: "Technische Fehler-Logs und Zugriffsprotokolle zur Systemwartung werden nach 90 Tagen automatisch gelöscht." },
-                  { title: "Moderationsdaten", time: "180 Tage", info: "Verwarnungen und Timeouts werden nach 180 Tagen automatisch aus dem aktiven System entfernt und archiviert." },
-                  { title: "Server-Konfiguration", time: "Bis Bot-Entfernung", info: "Wird sofort und vollständig gelöscht, sobald ManagerX den Server verlässt (Discord-Event: guild_remove)." },
-                  { title: "Dashboard-Sitzungen", time: "24 Stunden", info: "OAuth2-Tokens für das Web-Dashboard verfallen nach 24 Stunden Inaktivität automatisch." },
-                  { title: "Account-Löschung", time: "Sofort auf Anfrage", info: "Alle mit einer Discord-ID verknüpften Daten werden auf Anfrage sofort und dauerhaft gelöscht (/user data delete)." },
+                  { title: "Aktivitäts- und Anti-Spam-Rohdaten", time: "30 Tage", info: "Gespeicherte Nachrichten- und Voice-Aktivitätsdaten sowie Anti-Spam-Protokolle werden täglich bereinigt, sobald sie älter als 30 Tage sind." },
+                  { title: "Globalchat-Verläufe und Feedback", time: "30 Tage / bis Löschung", info: "Globalchat-Verläufe werden nach 30 Tagen bereinigt. An ManagerX gesendetes Feedback bleibt bis zur Löschung durch die betroffene Person oder den Betreiber gespeichert." },
+                  { title: "Moderationsdaten", time: "30 / 180 Tage", info: "Notizen werden nach 30 Tagen und Warnungen nach 180 Tagen bereinigt. Eine Löschanfrage kann diese Daten auch früher entfernen." },
+                  { title: "Profil-, Level- und Wirtschaftsdaten", time: "Bis Löschung", info: "Diese Daten bleiben für die jeweiligen Bot-Funktionen gespeichert, bis sie gelöscht werden oder für den Zweck nicht mehr benötigt werden." },
+                  { title: "Datenlöschung", time: "Auf Anfrage", info: "Der Befehl /user data delete löscht die dem Discord-Konto zugeordneten Daten aus den ManagerX-Datenbanken. Bei einem Fehler wird die Anfrage nicht als erfolgreich bestätigt." },
                 ].map((t, i) => (
                   <div key={i} className="relative">
                     <div className="absolute -left-[2.35rem] top-1 w-5 h-5 rounded-full bg-[#0a0c10] border-2 border-primary flex items-center justify-center">
@@ -288,13 +288,12 @@ export const Datenschutz = memo(function Datenschutz() {
                 <p className="text-slate-400 font-medium">{LEGAL_CONFIG.hosting.provider}</p>
                 <p className="text-sm text-slate-500 max-w-md">{LEGAL_CONFIG.hosting.details}</p>
                 <div className="flex gap-3 flex-wrap justify-center">
-                  <div className="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-widest">EU-Datenhaltung</div>
-                  <div className="px-4 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest text-emerald-400">DSGVO-konform</div>
+                  <div className="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-widest">Serverstandort laut Betreiberangaben</div>
                 </div>
               </div>
               <p className="mt-6 text-sm text-slate-500">
-                Es findet keine Übermittlung von Daten in Drittländer außerhalb der EU/EWR statt.
-                Alle Verarbeitungen erfolgen auf Servern innerhalb der Europäischen Union.
+                Für den Betrieb kommuniziert der Bot mit Discord. Discord Inc. hat seinen Sitz in den USA und kann Daten nach Maßgabe der eigenen Datenschutzbestimmungen auch außerhalb der EU/des EWR verarbeiten. Informationen dazu finden Sie unter{" "}
+                <a href="https://discord.com/privacy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">discord.com/privacy</a>.
               </p>
             </Section>
 
@@ -329,7 +328,7 @@ export const Datenschutz = memo(function Datenschutz() {
                   <h5 className="text-white font-bold text-sm mb-2">Discord API (Discord Inc., San Francisco, USA)</h5>
                   <p className="text-xs text-slate-500 leading-relaxed">
                     Zur Kernfunktion interagiert ManagerX mit der Discord API. Discord Inc. verarbeitet dabei Daten gemäß ihrer eigenen Datenschutzrichtlinie (<a href="https://discord.com/privacy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">discord.com/privacy</a>).
-                    Discord Inc. hat sich dem EU-U.S. Data Privacy Framework verpflichtet (Art. 45 DSGVO).
+                    Bitte prüfen Sie die aktuellen Angaben von Discord zu internationalen Datenübermittlungen und den dafür verwendeten Garantien direkt in deren Datenschutzhinweisen.
                   </p>
                 </div>
                 <div className="p-5 rounded-2xl bg-[#111318] border border-white/5">
@@ -419,10 +418,9 @@ export const Datenschutz = memo(function Datenschutz() {
               <div className="flex items-start gap-4 p-5 rounded-2xl bg-emerald-500/5 border border-emerald-500/20">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-sm font-bold text-emerald-400 mb-1">Keine Cookies. Kein Tracking.</p>
+                  <p className="text-sm font-bold text-emerald-400 mb-1">Kein Werbe-Tracking durch ManagerX</p>
                   <p className="text-sm text-slate-400 leading-relaxed">
-                    Wir verzichten vollständig auf den Einsatz von Tracking-Cookies, Web-Analytics-Diensten (wie Google Analytics), Werbe-Trackern oder Social-Media-Plugins von Drittanbietern.
-                    Das Web-Dashboard verwendet ausschließlich notwendige Session-Tokens (kein Cookie-Banner erforderlich).
+                    ManagerX setzt nach aktuellem Projektstand keine Werbe- oder Analyse-Tracker ein. Die Website und das Dashboard können technisch notwendige Speicher- oder Sitzungsmechanismen für Anmeldung und Betrieb verwenden.
                   </p>
                 </div>
               </div>
@@ -434,18 +432,18 @@ export const Datenschutz = memo(function Datenschutz() {
                 <div className="p-6 rounded-2xl bg-[#111318] border border-primary/20">
                   <p className="text-white font-bold text-sm mb-3">📥 Daten exportieren (Art. 15 & 20 DSGVO)</p>
                   <div className="font-mono text-primary text-lg mb-2">/user data get</div>
-                  <p className="text-xs text-slate-500 italic">Erstellt ein vollständiges JSON-Paket mit allen mit Ihrer Discord-ID verknüpften Daten.</p>
+                  <p className="text-xs text-slate-500 italic">Erstellt einen komprimierten JSON-Export der vom Bot erfassten und Ihrer Discord-ID zugeordneten Daten. Daten, die Discord oder Serveradministratoren unabhängig speichern, sind nicht enthalten.</p>
                 </div>
                 <div className="p-6 rounded-2xl bg-[#111318] border border-red-500/20">
                   <p className="text-white font-bold text-sm mb-3">🗑️ Alle Daten löschen (Art. 17 DSGVO)</p>
                   <div className="font-mono text-red-400 text-lg mb-2">/user data delete</div>
-                  <p className="text-xs text-slate-500 italic">Löscht unwiderruflich Ihr Profil, Levels, XP, Moderation-History und alle Einstellungen.</p>
+                  <p className="text-xs text-slate-500 italic">Löscht die vom Bot erfassten und Ihrer Discord-ID zugeordneten Daten aus den ManagerX-Datenbanken. Inhalte, die bereits in Discord-Kanälen oder Server-Logs veröffentlicht wurden, müssen dort separat entfernt werden.</p>
                 </div>
               </div>
               <p className="mt-4 text-sm text-slate-500">
                 Alternativ können Sie die Löschung per E-Mail an{" "}
                 <a href={`mailto:${LEGAL_CONFIG.contact.legalEmail}`} className="text-primary font-bold hover:underline">{LEGAL_CONFIG.contact.legalEmail}</a>{" "}
-                beantragen. Wir werden Ihrem Antrag innerhalb von 30 Tagen nachkommen.
+                beantragen. Website-, Dashboard- und externe Discord-Daten werden durch den Bot-Befehl nicht gelöscht; diese Anfragen können Sie ebenfalls über den Datenschutzkontakt stellen. Wir bearbeiten Anfragen innerhalb der gesetzlichen Fristen.
               </p>
             </Section>
 

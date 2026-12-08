@@ -27,7 +27,6 @@ class BotSetup:
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
-        intents.presences = True
         
         # Bot erstellen
         bot = ezcord.PrefixBot(

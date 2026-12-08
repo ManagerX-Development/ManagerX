@@ -353,6 +353,27 @@ class ProfileDB(MariaConnector):
 
     # ===== MAINTENANCE =====
 
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        await self.ensure_connection()
+        tables = {
+            "profiles": "user_id",
+            "profile_links": "user_id",
+            "achievements_profile": "user_id",
+            "marketplace": "author_id",
+            "marketplace_downloads": "user_id",
+            "marketplace_ratings": "user_id",
+        }
+        data = {}
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                for table, column in tables.items():
+                    await cur.execute(
+                        f"SELECT * FROM {table} WHERE {column} = %s",
+                        (user_id,)
+                    )
+                    data[table] = [dict(row) for row in await cur.fetchall()]
+        return data
+
     async def delete_user_data(self, user_id: int) -> bool:
         try:
             async with self.pool.acquire() as conn:

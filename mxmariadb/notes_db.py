@@ -57,6 +57,13 @@ class NotesDatabase(MariaConnector):
                     for r in rows
                 ]
 
+    async def get_user_privacy_data(self, user_id: int) -> List[Dict]:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute("SELECT * FROM notes WHERE user_id = %s", (user_id,))
+                return [dict(row) for row in await cur.fetchall()]
+
     async def delete_note(self, note_id: int) -> bool:
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:

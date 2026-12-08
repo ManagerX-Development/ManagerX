@@ -1,10 +1,10 @@
 import { memo } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Shield, Heart, Github, MessageCircle, ExternalLink, Terminal, Sparkles, Code2, Zap, Users, Rocket, Star, BarChart3, Lock, Info, FileCheck, Activity, LayoutGrid, Milestone } from "lucide-react";
+import { Shield, Heart, GitBranch, MessageCircle, ExternalLink, Terminal, Sparkles, Code2, Zap, Users, Rocket, Star, BarChart3, Lock, Info, FileCheck, Activity, LayoutGrid, Milestone } from "lucide-react";
 
 const socialLinks = [
-  { icon: Github, href: "https://github.com/ManagerX-Development/ManagerX", label: "GitHub" },
+  { icon: GitBranch, href: "https://github.com/ManagerX-Development/ManagerX", label: "GitHub" },
   { icon: MessageCircle, href: "https://discord.gg/9T28DWup3g", label: "Discord Support" },
 ];
 

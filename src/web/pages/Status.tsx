@@ -2,7 +2,7 @@ import { memo, useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft, Activity, Globe, Cpu, Layers,
-  CheckCircle2, XCircle, Mail, Github
+  CheckCircle2, XCircle, Mail, GitBranch
 } from "lucide-react";
 import { Navbar } from "../components/layout/Navbar";
 import { Footer } from "../components/layout/Footer";
@@ -191,7 +191,7 @@ const Status = memo(function Status() {
                 <Mail className="w-5 h-5" />
               </a>
               <a href="https://github.com/ManagerX-Development" className="p-3 glass rounded-xl hover:text-primary transition-colors border border-white/5" title="GitHub">
-                <Github className="w-5 h-5" />
+                <GitBranch className="w-5 h-5" />
               </a>
             </div>
           </div>

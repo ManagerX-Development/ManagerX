@@ -1,7 +1,17 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { LayoutDashboard, FileText, Image, BookOpen, ArrowLeft, Hash, ListTodo } from "lucide-react";
-import { Link } from "react-router-dom";
+import {
+  ArrowLeft,
+  FileText,
+  Hash,
+  Image,
+  LayoutDashboard,
+  ListTodo,
+  Map,
+  MessageSquare,
+  Users,
+} from "lucide-react";
+import { Link, Navigate } from "react-router-dom";
 import { cn } from "../../lib/utils";
 import CMSPostsTab from "./CMSPostsTab";
 import CMSMediaTab from "./CMSMediaTab";
@@ -10,13 +20,7 @@ import CMSTagsTab from "./CMSTagsTab";
 import CMSRoadmapTab from "./CMSRoadmapTab";
 import CMSTeamTab from "./CMSTeamTab";
 import CMSFeedbackTab from "./CMSFeedbackTab";
-
 import { useAuth } from "../../components/core/AuthProvider";
-import { Navigate, Link } from "react-router-dom";
-import { Map, Users, FileText, Hash, Image, ListTodo, ArrowLeft, LayoutDashboard, MessageSquare } from "lucide-react";
-import { useState } from "react";
-import { cn } from "../../lib/utils";
-import { motion } from "framer-motion";
 
 const TABS = [
   { id: "posts",     label: "Beiträge",  icon: FileText },
