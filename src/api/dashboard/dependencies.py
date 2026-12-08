@@ -75,3 +75,7 @@ def get_tempvc_db():
     from mxmariadb import TempVCDatabase
     db = TempVCDatabase()
     return db
+
+def get_ticket_db():
+    from mxmariadb import TicketDatabase
+    return TicketDatabase()

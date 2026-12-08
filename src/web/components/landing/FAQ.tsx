@@ -6,7 +6,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { HelpCircle, Sparkles, Terminal, ShieldCheck, Github, Layout } from "lucide-react";
+import { HelpCircle, Sparkles, Terminal, ShieldCheck, GitBranch, Layout } from "lucide-react";
 
 const faqs = [
   {
@@ -96,7 +96,7 @@ export const FAQ = memo(function FAQ() {
                 <AccordionTrigger className="text-left text-base md:text-lg font-bold text-foreground/90 hover:no-underline py-5 [&[data-state=open]]:text-primary">
                   <span className="flex items-center gap-4">
                     {index === 1 ? (
-                      <Github className="w-5 h-5 text-accent/70" />
+                      <GitBranch className="w-5 h-5 text-accent/70" />
                     ) : (
                       <ShieldCheck className="w-5 h-5 text-accent/50" />
                     )}
@@ -121,7 +121,7 @@ export const FAQ = memo(function FAQ() {
             <Layout className="w-3 h-3" /> Core: EzCord 0.7.4
           </div>
           <div className="flex items-center gap-1.5 border border-white/5 px-3 py-1 rounded-full bg-white/5">
-            <Github className="w-3 h-3" /> Repo: ManagerX-Development
+            <GitBranch className="w-3 h-3" /> Repo: ManagerX-Development
           </div>
           <div className="flex items-center gap-1.5 border border-accent/20 px-3 py-1 rounded-full bg-accent/5 text-accent">
             <ShieldCheck className="w-3 h-3" /> License: GPL-3.0

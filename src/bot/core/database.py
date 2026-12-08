@@ -47,8 +47,7 @@ class DatabaseManager:
             
             if CMSDatabase:
                 bot.cms_db = CMSDatabase()
-                # Initialize CMS tables
-                bot.loop.create_task(bot.cms_db.init_db())
+                bot.loop.create_task(bot.cms_db.ensure_connection())
                 logger.success(Category.DATABASE, "CMS Database initialized ✓")
             
             return True

@@ -1,17 +1,15 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import {
-    Trash2,
     Save,
     Clock,
-    Hash,
     Plus,
     X,
-    Search
+    Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { SearchableSelect } from "../ui/SearchableSelect";
@@ -23,7 +21,9 @@ interface AutoDeleteSettingsProps {
 
 interface ChannelConfig {
     channel_id: string;
-    delay: number;
+    duration: number;
+    exclude_pinned: boolean;
+    exclude_bots: boolean;
 }
 
 import { API_URL } from "../../lib/api";
@@ -31,32 +31,52 @@ import { API_URL } from "../../lib/api";
 export default function AutoDeleteSettings({ guildId, channels }: AutoDeleteSettingsProps) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [loadedGuildId, setLoadedGuildId] = useState<string | null>(null);
     const [configs, setConfigs] = useState<ChannelConfig[]>([]);
 
     useEffect(() => {
-        fetchSettings();
+        let cancelled = false;
+        const loadSettings = async () => {
+            try {
+                const res = await fetch(`${API_URL}/dashboard/settings/${guildId}/autodelete`, {
+                    headers: {
+                        "Authorization": `Bearer ${localStorage.getItem("token")}`
+                    }
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.detail || "Failed to fetch Auto-Delete settings");
+                }
+                if (!cancelled) setConfigs(data.data || []);
+            } catch (error) {
+                if (!cancelled) {
+                    console.error("Failed to fetch autodelete settings:", error);
+                    setConfigs([]);
+                    toast.error(error instanceof Error ? error.message : "Fehler beim Laden der Auto-Delete Einstellungen.");
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoadedGuildId(guildId);
+                    setLoading(false);
+                }
+            }
+        };
+        void loadSettings();
+        return () => {
+            cancelled = true;
+        };
     }, [guildId]);
 
-    const fetchSettings = async () => {
-        try {
-            const res = await fetch(`${API_URL}/dashboard/settings/${guildId}/autodelete`, {
-                headers: {
-                    "Authorization": `Bearer ${localStorage.getItem("token")}`
-                }
-            });
-            const data = await res.json();
-            if (data.success && data.data) {
-                setConfigs(data.data);
-            }
-        } catch (error) {
-            console.error("Failed to fetch autodelete settings:", error);
-            toast.error("Fehler beim Laden der Auto-Delete Einstellungen.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
     const handleSave = async () => {
+        if (configs.some(config => !config.channel_id || !Number.isInteger(config.duration) || config.duration <= 0)) {
+            toast.error("Wähle für jede Konfiguration einen Kanal und eine Verzögerung größer als null.");
+            return;
+        }
+        if (new Set(configs.map(config => config.channel_id)).size !== configs.length) {
+            toast.error("Ein Kanal kann nur einmal konfiguriert werden.");
+            return;
+        }
+
         setSaving(true);
         try {
             const res = await fetch(`${API_URL}/dashboard/settings/${guildId}/autodelete`, {
@@ -68,32 +88,33 @@ export default function AutoDeleteSettings({ guildId, channels }: AutoDeleteSett
                 body: JSON.stringify(configs)
             });
             const data = await res.json();
-            if (data.success) {
-                toast.success("Auto-Delete Einstellungen gespeichert! 🧹");
+            if (!res.ok || !data.success) {
+                throw new Error(data.detail || "Failed to save Auto-Delete settings");
             }
+            toast.success("Auto-Delete Einstellungen gespeichert!");
         } catch (error) {
             console.error("Failed to save autodelete settings:", error);
-            toast.error("Fehler beim Speichern der Einstellungen.");
+            toast.error(error instanceof Error ? error.message : "Fehler beim Speichern der Einstellungen.");
         } finally {
             setSaving(false);
         }
     };
 
     const addChannel = () => {
-        setConfigs([...configs, { channel_id: "", delay: 60 }]);
+        setConfigs([...configs, { channel_id: "", duration: 60, exclude_pinned: true, exclude_bots: false }]);
     };
 
     const removeChannel = (index: number) => {
         setConfigs(configs.filter((_, i) => i !== index));
     };
 
-    const updateChannel = (index: number, field: keyof ChannelConfig, value: string | number) => {
+    function updateChannel<K extends keyof ChannelConfig>(index: number, field: K, value: ChannelConfig[K]) {
         const newConfigs = [...configs];
         newConfigs[index] = { ...newConfigs[index], [field]: value };
         setConfigs(newConfigs);
-    };
+    }
 
-    if (loading) return (
+    if (loading || loadedGuildId !== guildId) return (
         <div className="space-y-6 animate-pulse">
             <div className="h-64 bg-white/5 rounded-3xl" />
         </div>
@@ -153,12 +174,29 @@ export default function AutoDeleteSettings({ guildId, channels }: AutoDeleteSett
                                         <div className="relative">
                                             <Input
                                                 type="number"
-                                                value={config.delay}
-                                                onChange={(e) => updateChannel(index, "delay", parseInt(e.target.value))}
+                                                min={1}
+                                                value={config.duration}
+                                                onChange={(e) => updateChannel(index, "duration", Number(e.target.value))}
                                                 className="bg-white/5 border-white/5 focus:border-primary/50 h-10 pl-10"
                                             />
                                             <Clock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                                         </div>
+                                    </div>
+                                    <div className="flex items-center gap-5 md:pt-6">
+                                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                                            <Switch
+                                                checked={config.exclude_pinned}
+                                                onCheckedChange={(checked) => updateChannel(index, "exclude_pinned", checked)}
+                                            />
+                                            Angepinnte behalten
+                                        </label>
+                                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                                            <Switch
+                                                checked={config.exclude_bots}
+                                                onCheckedChange={(checked) => updateChannel(index, "exclude_bots", checked)}
+                                            />
+                                            Bot-Nachrichten behalten
+                                        </label>
                                     </div>
                                     <Button
                                         variant="ghost"

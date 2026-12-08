@@ -872,21 +872,7 @@ class LevelSystem(ezcord.Cog):
         required_xp = self.db.xp_for_level(level)
         
         # User in Datenbank erstellen/aktualisieren
-        conn = self.db.db_path
-        import sqlite3
-        conn = sqlite3.connect(self.db.db_path)
-        cursor = conn.cursor()
-        
-        cursor.execute('''
-            INSERT OR REPLACE INTO user_levels (user_id, guild_id, xp, level, messages, last_message, total_xp_earned)
-            VALUES (?, ?, ?, ?, 
-                    COALESCE((SELECT messages FROM user_levels WHERE user_id = ? AND guild_id = ?), 0),
-                    ?, 
-                    COALESCE((SELECT total_xp_earned FROM user_levels WHERE user_id = ? AND guild_id = ?), 0) + ?)
-        ''', (user.id, ctx.guild.id, required_xp, level, user.id, ctx.guild.id, time.time(), user.id, ctx.guild.id, required_xp))
-        
-        conn.commit()
-        conn.close()
+        await self.db.set_user_level(user.id, ctx.guild.id, level, required_xp, time.time())
         
         embed = discord.Embed(
             title="✅ Level gesetzt",
@@ -920,17 +906,7 @@ class LevelSystem(ezcord.Cog):
                           user: discord.Option(discord.Member, "Benutzer"),
                           messages: discord.Option(int, "Anzahl Nachrichten", min_value=0, max_value=1000000)):
         
-        import sqlite3
-        conn = sqlite3.connect(self.db.db_path)
-        cursor = conn.cursor()
-        
-        cursor.execute('''
-            UPDATE user_levels SET messages = ? 
-            WHERE user_id = ? AND guild_id = ?
-        ''', (messages, user.id, ctx.guild.id))
-        
-        conn.commit()
-        conn.close()
+        await self.db.set_user_messages(user.id, ctx.guild.id, messages)
         
         embed = discord.Embed(
             title="✅ Nachrichten-Anzahl gesetzt",
@@ -944,15 +920,7 @@ class LevelSystem(ezcord.Cog):
     async def reset_user(self, ctx,
                         user: discord.Option(discord.Member, "Benutzer zum Zurücksetzen")):
         
-        import sqlite3
-        conn = sqlite3.connect(self.db.db_path)
-        cursor = conn.cursor()
-        
-        cursor.execute('DELETE FROM user_levels WHERE user_id = ? AND guild_id = ?', (user.id, ctx.guild.id))
-        
-        affected_rows = cursor.rowcount
-        conn.commit()
-        conn.close()
+        affected_rows = await self.db.reset_user(user.id, ctx.guild.id)
         
         if affected_rows > 0:
             embed = discord.Embed(

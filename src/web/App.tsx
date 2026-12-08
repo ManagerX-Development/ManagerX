@@ -20,6 +20,7 @@ const LeaderboardPage = lazy(() => import("./pages/LeaderboardPage"));
 const License = lazy(() => import("./pages/License").then(m => ({ default: m.License })));
 const LoginPage = lazy(() => import("./dashboard/auth/LoginPage"));
 const SettingsPage = lazy(() => import("./dashboard/settings/SettingsPage"));
+const SetupWizard = lazy(() => import("./dashboard/settings/SetupWizard"));
 const UserSettingsPage = lazy(() => import("./dashboard/settings/UserSettingsPage"));
 const GuildSelectionPage = lazy(() => import("./dashboard/settings/GuildSelectionPage"));
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
@@ -106,6 +107,7 @@ const AppRoutes = () => (
         {/* ── Dashboard ── */}
         <Route path="/dash/guilds" element={<GuildSelectionPage />} />
         <Route path="/dash/settings" element={<SettingsPage />} />
+        <Route path="/dash/setup" element={<SetupWizard />} />
         <Route path="/dash/user/settings" element={<UserSettingsPage />} />
         <Route path="/dash/admin" element={<AdminPage />} />
         <Route path="/dash/admin/cms" element={<CMSPage />} />

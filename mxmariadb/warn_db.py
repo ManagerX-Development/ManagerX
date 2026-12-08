@@ -3,7 +3,7 @@
 import aiomysql
 import logging
 from datetime import datetime, timedelta
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 from mxmariadb.connector import MariaConnector
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,7 @@ class WarnDatabase(MariaConnector):
         return last_id
 
     async def get_warnings(self, guild_id: int, user_id: int) -> List[Tuple]:
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -55,6 +56,23 @@ class WarnDatabase(MariaConnector):
                     "WHERE guild_id = %s AND user_id = %s ORDER BY id DESC",
                     (guild_id, user_id))
                 return await cur.fetchall()
+
+    async def get_user_warning_count(self, user_id: int) -> int:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT COUNT(*) FROM warns WHERE user_id = %s",
+                    (user_id,),
+                )
+                return (await cur.fetchone())[0]
+
+    async def get_user_privacy_data(self, user_id: int) -> List[Dict]:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute("SELECT * FROM warns WHERE user_id = %s", (user_id,))
+                return [dict(row) for row in await cur.fetchall()]
 
     # --- Privacy & Maintenance ---
 

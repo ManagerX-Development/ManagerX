@@ -61,9 +61,9 @@ class AutoDelete(ezcord.Cog):
         """Hier wird die DB sicher initialisiert, wenn der Loop bereits läuft."""
         await self.bot.wait_until_ready()
         # JETZT ist der Loop bereit, jetzt können wir connecten
-        print("[DB] Initialisiere AutoDelete Tabellen...")
-        await self.db.init_db()
-        print("[DB] AutoDelete Tabellen bereit.")
+        logger.debug("Initialisiere AutoDelete-Tabellen.")
+        await self.db.ensure_connection()
+        logger.debug("AutoDelete-Tabellen bereit.")
 
     async def _process_channel_deletion(self, channel_id):
         self.processing_channels.add(channel_id)

@@ -284,7 +284,20 @@ class EconomyDatabase(MariaConnector):
         except Exception:
             return {}
 
-    async def delete_user_data(self, user_id: int):
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        await self.ensure_connection()
+        data = {}
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                for table in ("global_economy", "guild_economy", "user_inventory"):
+                    await cur.execute(
+                        f"SELECT * FROM {table} WHERE user_id = %s",
+                        (user_id,)
+                    )
+                    data[table] = [dict(row) for row in await cur.fetchall()]
+        return data
+
+    async def delete_user_data(self, user_id: int) -> bool:
         try:
             async with self.pool.acquire() as conn:
                 async with conn.cursor() as cur:
@@ -292,5 +305,7 @@ class EconomyDatabase(MariaConnector):
                     await cur.execute("DELETE FROM guild_economy WHERE user_id = %s", (user_id,))
                     await cur.execute("DELETE FROM user_inventory WHERE user_id = %s", (user_id,))
                 await conn.commit()
+            return True
         except Exception as e:
             logger.error(f"Error deleting user economy data: {e}")
+            return False

@@ -5,20 +5,19 @@ import {
     Hash,
     Save,
     Shield,
-    Palette,
-    Eye
+    Palette
 } from "lucide-react";
 import { useAuth } from "../core/AuthProvider";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Switch } from "../ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 
 interface Channel {
     id: string;
     name: string;
+    nsfw?: boolean;
 }
 
 import { API_URL } from "../../lib/api";
@@ -30,8 +29,6 @@ export default function GlobalChatSettings({ guildId }: { guildId: string }) {
 
     // GlobalChat Form States
     const [channelId, setChannelId] = useState("");
-    const [filterEnabled, setFilterEnabled] = useState(true);
-    const [nsfwFilter, setNsfwFilter] = useState(true);
     const [embedColor, setEmbedColor] = useState("#2463eb");
 
     useEffect(() => {
@@ -56,8 +53,6 @@ export default function GlobalChatSettings({ guildId }: { guildId: string }) {
                     const s = resData.data;
                     if (s) {
                         setChannelId(s.channel_id || "");
-                        setFilterEnabled(s.filter_enabled ?? true);
-                        setNsfwFilter(s.nsfw_filter ?? true);
                         setEmbedColor(s.embed_color || "#2463eb");
                     }
                 }
@@ -73,8 +68,6 @@ export default function GlobalChatSettings({ guildId }: { guildId: string }) {
         try {
             const payload = {
                 channel_id: channelId,
-                filter_enabled: filterEnabled,
-                nsfw_filter: nsfwFilter,
                 embed_color: embedColor
             };
 
@@ -87,13 +80,14 @@ export default function GlobalChatSettings({ guildId }: { guildId: string }) {
                 body: JSON.stringify(payload)
             });
 
-            if (res.ok) {
+            const result = await res.json();
+            if (res.ok && result.success) {
                 toast.success("Global Chat erfolgreich aktualisiert!");
             } else {
-                throw new Error("Save failed");
+                throw new Error(result.detail || "Fehler beim Speichern der Global Chat Einstellungen.");
             }
         } catch (e) {
-            toast.error("Fehler beim Speichern der Global Chat Einstellungen.");
+            toast.error(e instanceof Error ? e.message : "Fehler beim Speichern der Global Chat Einstellungen.");
         } finally {
             setIsLoading(false);
         }
@@ -122,27 +116,22 @@ export default function GlobalChatSettings({ guildId }: { guildId: string }) {
                         >
                             <option value="" className="bg-[#1a1c1e]">Kein Kanal (Deaktiviert)</option>
                             {channels.map(c => (
-                                <option key={c.id} value={c.id} className="bg-[#1a1c1e] text-white">#{c.name}</option>
+                                <option key={c.id} value={c.id} disabled={c.nsfw} className="bg-[#1a1c1e] text-white">
+                                    #{c.name}{c.nsfw ? " (NSFW gesperrt)" : ""}
+                                </option>
                             ))}
                         </select>
                         <p className="text-[11px] text-muted-foreground">Wähle den Kanal, der als Global Chat fungieren soll.</p>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div className="flex items-center justify-between p-4 rounded-2xl border border-white/5 bg-black/20 group">
-                            <div className="space-y-1">
-                                <Label className="text-sm font-semibold text-white group-hover:text-primary transition-colors">Wortfilter aktiv</Label>
-                                <p className="text-[10px] text-muted-foreground">Blockiert automatisch Beleidigungen und Links.</p>
-                            </div>
-                            <Switch checked={filterEnabled} onCheckedChange={setFilterEnabled} />
-                        </div>
-
-                        <div className="flex items-center justify-between p-4 rounded-2xl border border-white/5 bg-black/20 group">
-                            <div className="space-y-1">
-                                <Label className="text-sm font-semibold text-white group-hover:text-primary transition-colors">NSFW Filter</Label>
-                                <p className="text-[10px] text-muted-foreground">Blockiert nicht jugendfreie Inhalte.</p>
-                            </div>
-                            <Switch checked={nsfwFilter} onCheckedChange={setNsfwFilter} />
+                    <div className="flex items-start gap-3 p-4 rounded-2xl border border-white/5 bg-black/20">
+                        <Shield className="w-5 h-5 mt-0.5 text-primary" />
+                        <div className="space-y-1">
+                            <Label className="text-sm font-semibold text-white">Verbindliche Filter & Jugendschutz</Label>
+                            <p className="text-xs text-muted-foreground">
+                                Einladungslinks und gesperrte Begriffe werden immer blockiert. NSFW-markierte Kanäle
+                                können nicht eingerichtet werden und werden auch beim Weiterleiten ausgeschlossen.
+                            </p>
                         </div>
                     </div>
 

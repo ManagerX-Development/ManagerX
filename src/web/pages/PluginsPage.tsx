@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
   ArrowLeft, Puzzle, Gamepad2, Globe, ShieldCheck,
   Users, Zap, Settings2, Code2, Layers, Mail,
-  Github, ChevronRight, CheckCircle2, Bot, Cpu,
+  GitBranch, ChevronRight, CheckCircle2, Bot, Cpu,
   MessagesSquare, Trophy, BellRing, UserPlus, ShieldAlert
 } from "lucide-react";
 import { Navbar } from "../components/layout/Navbar";
@@ -232,7 +232,7 @@ export const PluginsPage = memo(function PluginsPage() {
                     rel="noopener noreferrer"
                     className="flex items-center gap-2 px-6 py-3 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all font-bold group"
                   >
-                    <Github className="w-5 h-5" />
+                    <GitBranch className="w-5 h-5" />
                     Source Code
                   </a>
                   <div className="px-6 py-3 rounded-xl bg-primary/10 border border-primary/20 text-primary font-bold">

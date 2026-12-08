@@ -5,6 +5,8 @@ from .user_routes import router as user_router
 from .management_routes import router as management_router
 from .cms import router as cms_router
 from .guild_routes import router as guild_router
+from .backup_routes import router as backup_router
+from .ticket_routes import router as ticket_router
 
 # Global Bot-Referenz (wird später in main.py gesetzt)
 bot_instance = None
@@ -26,3 +28,5 @@ dashboard_main_router.include_router(user_router)
 dashboard_main_router.include_router(management_router)
 dashboard_main_router.include_router(cms_router)
 dashboard_main_router.include_router(guild_router)
+dashboard_main_router.include_router(backup_router)
+dashboard_main_router.include_router(ticket_router)

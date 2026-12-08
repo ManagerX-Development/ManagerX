@@ -52,7 +52,10 @@ class LevelDatabase(MariaConnector):
     async def _ensure_initialized(self):
         """Lazy init: create tables on first use if not already done."""
         if not self._initialized:
-            await self.init_db()
+            await self.ensure_connection()
+            if not self._initialized:
+                await self.load_caches()
+                self._initialized = True
 
     async def init_db(self):
         """Create tables and load caches."""
@@ -232,6 +235,22 @@ class LevelDatabase(MariaConnector):
                     (guild_id, limit))
                 return await cur.fetchall()
 
+    async def get_top_guilds_for_user(self, user_id: int, limit: int = 3) -> List[Tuple]:
+        await self._ensure_initialized()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    '''
+                    SELECT guild_id, level, xp
+                    FROM user_levels
+                    WHERE user_id = %s
+                    ORDER BY xp DESC
+                    LIMIT %s
+                    ''',
+                    (user_id, limit),
+                )
+                return await cur.fetchall()
+
     async def get_user_rank(self, user_id: int, guild_id: int) -> int:
         await self._ensure_initialized()
         async with self.pool.acquire() as conn:
@@ -252,6 +271,50 @@ class LevelDatabase(MariaConnector):
                     )
                 ''', (guild_id, prestige, prestige, level, prestige, level, xp))
                 return (await cur.fetchone())[0]
+
+    async def set_user_level(self, user_id: int, guild_id: int, level: int,
+                             xp: int, last_message: float):
+        await self._ensure_initialized()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    '''
+                    INSERT INTO user_levels
+                        (user_id, guild_id, xp, level, messages, last_message, total_xp_earned)
+                    VALUES (%s, %s, %s, %s, 0, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                        xp = VALUES(xp),
+                        level = VALUES(level),
+                        last_message = VALUES(last_message),
+                        total_xp_earned = total_xp_earned + VALUES(total_xp_earned)
+                    ''',
+                    (user_id, guild_id, xp, level, last_message, xp),
+                )
+            await conn.commit()
+
+    async def set_user_messages(self, user_id: int, guild_id: int, messages: int) -> bool:
+        await self._ensure_initialized()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    'UPDATE user_levels SET messages = %s WHERE user_id = %s AND guild_id = %s',
+                    (messages, user_id, guild_id),
+                )
+                updated = cur.rowcount > 0
+            await conn.commit()
+        return updated
+
+    async def reset_user(self, user_id: int, guild_id: int) -> bool:
+        await self._ensure_initialized()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    'DELETE FROM user_levels WHERE user_id = %s AND guild_id = %s',
+                    (user_id, guild_id),
+                )
+                deleted = cur.rowcount > 0
+            await conn.commit()
+        return deleted
 
     async def get_active_xp_multiplier(self, guild_id: int, user_id: int) -> float:
         await self._ensure_initialized()
@@ -382,6 +445,25 @@ class LevelDatabase(MariaConnector):
         return int(100 * (level ** 1.5))
 
     # --- Maintenance ---
+
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        await self._ensure_initialized()
+        tables = {
+            "user_levels": "user_id",
+            "achievements_level": "user_id",
+            "xp_boosts": "user_id",
+            "temporary_roles": "user_id",
+        }
+        data = {}
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                for table, column in tables.items():
+                    await cur.execute(
+                        f"SELECT * FROM {table} WHERE {column} = %s",
+                        (user_id,)
+                    )
+                    data[table] = [dict(row) for row in await cur.fetchall()]
+        return data
 
     async def delete_user_data(self, user_id: int) -> bool:
         await self._ensure_initialized()

@@ -21,6 +21,8 @@ interface Option {
     name: string;
     color?: string;
     type?: string;
+    category_name?: string | null;
+    search_value?: string;
 }
 
 interface SearchableSelectProps {
@@ -31,6 +33,7 @@ interface SearchableSelectProps {
     emptyText?: string;
     type?: "channel" | "role" | "voice" | "category";
     className?: string;
+    disabled?: boolean;
 }
 
 export function SearchableSelect({
@@ -41,6 +44,7 @@ export function SearchableSelect({
     emptyText = "Nichts gefunden.",
     type = "channel",
     className,
+    disabled = false,
 }: SearchableSelectProps) {
     const [open, setOpen] = React.useState(false);
 
@@ -53,12 +57,13 @@ export function SearchableSelect({
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
+                    disabled={disabled}
                     className={cn(
                         "w-full justify-between bg-white/5 border-white/10 hover:bg-white/10 hover:border-primary/50 text-white rounded-xl h-12 px-4 transition-all",
                         className
                     )}
                 >
-                    <div className="flex items-center gap-2 truncate">
+                    <div className="flex items-center gap-2 min-w-0">
                         {selectedOption ? (
                             <>
                                 {type === "channel" && <Hash className="w-4 h-4 text-primary/70 shrink-0" />}
@@ -71,6 +76,11 @@ export function SearchableSelect({
                                     />
                                 )}
                                 <span className="truncate">{selectedOption.name}</span>
+                                {selectedOption.type && (
+                                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                                        {selectedOption.type}
+                                    </span>
+                                )}
                             </>
                         ) : (
                             <span className="text-muted-foreground">{placeholder}</span>
@@ -88,7 +98,13 @@ export function SearchableSelect({
                             {options.map((option) => (
                                 <CommandItem
                                     key={option.id}
-                                    value={option.name}
+                                    value={[
+                                        option.name,
+                                        option.id,
+                                        option.category_name,
+                                        option.type,
+                                        option.search_value,
+                                    ].filter(Boolean).join(" ")}
                                     onSelect={() => {
                                         onChange(option.id === value ? "" : option.id);
                                         setOpen(false);
@@ -110,7 +126,17 @@ export function SearchableSelect({
                                             style={{ backgroundColor: (option.color && option.color !== "#000000") ? option.color : "#99aab5" }}
                                         />
                                     )}
-                                    <span className="truncate flex-1 text-white/90">{option.name}</span>
+                                    <span className="min-w-0 flex-1 truncate text-white/90">{option.name}</span>
+                                    {option.category_name && (
+                                        <span className="max-w-24 truncate text-[10px] text-muted-foreground">
+                                            {option.category_name}
+                                        </span>
+                                    )}
+                                    {option.type && (
+                                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                                            {option.type}
+                                        </span>
+                                    )}
                                 </CommandItem>
                             ))}
                         </CommandGroup>

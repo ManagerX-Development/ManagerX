@@ -636,6 +636,31 @@ class CMSDatabase(MariaConnector):
             await conn.commit()
             return True
 
+    async def get_user_privacy_data(self, user_id: int) -> List[Dict[str, Any]]:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    "SELECT * FROM cms_feedback WHERE user_id = %s",
+                    (str(user_id),)
+                )
+                return [dict(row) for row in await cur.fetchall()]
+
+    async def delete_user_privacy_data(self, user_id: int) -> bool:
+        await self.ensure_connection()
+        try:
+            async with self.pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        "DELETE FROM cms_feedback WHERE user_id = %s",
+                        (str(user_id),)
+                    )
+                await conn.commit()
+            return True
+        except Exception:
+            logger.exception("Could not delete user feedback data")
+            return False
+
     async def get_all_feedback(self):
         async with self.pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cur:
@@ -661,19 +686,9 @@ class CMSDatabase(MariaConnector):
     # ─────────────────────────────────────────
 
     async def log_daily_stats(self, guild_count: int, user_count: int, command_count: int, avg_latency: float):
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
-                # Safety: Ensure table exists
-                await cur.execute("""
-                    CREATE TABLE IF NOT EXISTS bot_daily_stats (
-                        date DATE PRIMARY KEY,
-                        guild_count INT,
-                        user_count INT,
-                        command_count INT,
-                        avg_latency FLOAT
-                    )
-                """)
-                
                 await cur.execute("""
                     INSERT INTO bot_daily_stats (date, guild_count, user_count, command_count, avg_latency)
                     VALUES (CURDATE(), %s, %s, %s, %s)

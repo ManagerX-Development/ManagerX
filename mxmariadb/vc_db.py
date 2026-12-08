@@ -2,7 +2,7 @@
 # MariaDB version of TempVCDatabase
 import aiomysql
 import logging
-from typing import Optional, Tuple, List
+from typing import Optional, Tuple, List, Dict
 from mxmariadb.connector import MariaConnector
 
 logger = logging.getLogger(__name__)
@@ -159,6 +159,17 @@ class TempVCDatabase(MariaConnector):
             await conn.commit()
 
     # --- Maintenance ---
+
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    "SELECT * FROM temp_channels WHERE owner_id = %s",
+                    (user_id,)
+                )
+                rows = [dict(row) for row in await cur.fetchall()]
+        return {"temp_channels": rows}
 
     async def delete_user_data(self, user_id: int) -> bool:
         try:

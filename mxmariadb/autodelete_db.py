@@ -84,6 +84,34 @@ class AutoDeleteDB(MariaConnector):
                 await cur.execute('INSERT IGNORE INTO autodelete_stats (channel_id) VALUES (%s)', (channel_id,))
             await conn.commit()
 
+    async def replace_autodelete_for_channels(self, channel_ids: List[int], configs: Dict[int, tuple]):
+        if not await self._ensure_pool():
+            raise RuntimeError("MariaDB connection is not available")
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                if channel_ids:
+                    placeholders = ", ".join(["%s"] * len(channel_ids))
+                    await cur.execute(
+                        f"DELETE FROM autodelete WHERE channel_id IN ({placeholders})",
+                        channel_ids
+                    )
+                if configs:
+                    await cur.executemany(
+                        """
+                        INSERT INTO autodelete (channel_id, duration, exclude_pinned, exclude_bots)
+                        VALUES (%s, %s, %s, %s)
+                        """,
+                        [
+                            (channel_id, duration, exclude_pinned, exclude_bots)
+                            for channel_id, (duration, exclude_pinned, exclude_bots) in configs.items()
+                        ]
+                    )
+                    await cur.executemany(
+                        "INSERT IGNORE INTO autodelete_stats (channel_id) VALUES (%s)",
+                        [(channel_id,) for channel_id in configs]
+                    )
+            await conn.commit()
+
     async def get_all(self) -> List[tuple]:
         if not await self._ensure_pool(): return []
         async with self.pool.acquire() as conn:

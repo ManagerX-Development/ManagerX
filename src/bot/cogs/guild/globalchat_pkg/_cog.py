@@ -93,6 +93,8 @@ class GlobalChat(ezcord.Cog):
         global_chat_channel_id = await db.get_globalchat_channel(message.guild.id)
         if message.channel.id != global_chat_channel_id:
             return
+        if message.channel.is_nsfw():
+            return
 
         settings = await db.get_guild_settings(message.guild.id)
         is_valid, reason = await self.validator.validate_message(message, settings)
@@ -179,6 +181,13 @@ class GlobalChat(ezcord.Cog):
             await ctx.respond("❌ Du benötigst die **Server verwalten** Berechtigung!", ephemeral=True)
             return
 
+        if channel.is_nsfw():
+            await ctx.respond(
+                "❌ NSFW-markierte Kanäle können nicht als GlobalChat verwendet werden.",
+                ephemeral=True
+            )
+            return
+
         bot_perms = channel.permissions_for(ctx.guild.me)
         missing_perms = []
         if not bot_perms.send_messages: missing_perms.append("Nachrichten senden")
@@ -254,8 +263,6 @@ class GlobalChat(ezcord.Cog):
     async def settings_globalchat(
         self,
         ctx: discord.ApplicationContext,
-        filter_enabled: Optional[bool] = Option(bool, "Content-Filter aktivieren/deaktivieren", required=False),
-        nsfw_filter: Optional[bool] = Option(bool, "NSFW-Filter aktivieren/deaktivieren", required=False),
         embed_color: Optional[str] = Option(str, "Hex-Farbcode für Embeds (z.B. #FF00FF)", required=False),
         max_message_length: Optional[int] = Option(int, "Maximale Nachrichtenlänge", required=False, min_value=50, max_value=2000)
     ):
@@ -269,14 +276,6 @@ class GlobalChat(ezcord.Cog):
 
         import re
         updated = []
-        if filter_enabled is not None:
-            if await db.update_guild_setting(ctx.guild.id, 'filter_enabled', filter_enabled):
-                updated.append(f"Content-Filter: {'✅ An' if filter_enabled else '❌ Aus'}")
-
-        if nsfw_filter is not None:
-            if await db.update_guild_setting(ctx.guild.id, 'nsfw_filter', nsfw_filter):
-                updated.append(f"NSFW-Filter: {'✅ An' if nsfw_filter else '❌ Aus'}")
-
         if embed_color:
             if not re.match(r'^#[0-9a-fA-F]{6}$', embed_color):
                 await ctx.respond("❌ Ungültiger Hex-Farbcode. Erwarte z.B. `#5865F2`.", ephemeral=True)
@@ -407,8 +406,8 @@ class GlobalChat(ezcord.Cog):
         embed.add_field(
             name="🛡️ Moderation",
             value=(
-                f"• **Content-Filter:** {'✅ An' if guild_settings.get('filter_enabled', True) else '❌ Aus'}\n"
-                f"• **NSFW-Filter:** {'✅ An' if guild_settings.get('nsfw_filter', True) else '❌ Aus'}\n"
+                "• **Filter:** ✅ Immer aktiv (Einladungslinks und gesperrte Begriffe)\n"
+                "• **Jugendschutz:** ✅ NSFW-Kanäle werden nicht weitergeleitet\n"
                 f"• **Nachrichtenlänge:** {guild_settings.get('max_message_length', self.config.DEFAULT_MAX_MESSAGE_LENGTH)} Zeichen"
             ),
             inline=True

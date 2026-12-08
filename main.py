@@ -9,11 +9,84 @@ Version: 2.1.0
 # =============================================================================
 # IMPORTS
 # =============================================================================
-import discord
-import sys
 import asyncio
+import os
 from pathlib import Path
 from datetime import datetime
+import subprocess
+import sys
+
+BASEDIR = Path(__file__).resolve().parent
+
+
+def limit_installer_resources() -> None:
+    """Begrenzt pip und Paket-Builds auf maximal etwa 50 Prozent der CPUs."""
+    try:
+        os.nice(10)
+    except (AttributeError, OSError, PermissionError):
+        pass
+
+    try:
+        available = os.sched_getaffinity(0)
+        if available:
+            cpu_limit = max(1, len(available) // 2)
+            os.sched_setaffinity(0, sorted(available)[:cpu_limit])
+    except (AttributeError, OSError):
+        pass
+
+
+def ensure_requirements() -> None:
+    """Installiert die Projektabhängigkeiten vor dem Laden externer Module."""
+    requirements_file = next(
+        (
+            candidate
+            for candidate in (
+                BASEDIR / "requirements" / "req.txt",
+                BASEDIR / "req.txt",
+            )
+            if candidate.is_file()
+        ),
+        None,
+    )
+    if os.environ.get("MANAGERX_SKIP_REQUIREMENTS") == "1":
+        return
+    if requirements_file is None:
+        raise RuntimeError(
+            "Requirements-Datei nicht gefunden: "
+            f"{BASEDIR / 'requirements' / 'req.txt'} oder {BASEDIR / 'req.txt'}"
+        )
+
+    print("ManagerX: Prüfe Python-Abhängigkeiten...")
+    installer_env = os.environ.copy()
+    installer_env.update(
+        {
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+            "PIP_PREFER_BINARY": "1",
+            "MAKEFLAGS": "-j1",
+            "CMAKE_BUILD_PARALLEL_LEVEL": "1",
+            "MAX_CONCURRENCY": "1",
+        }
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-r",
+            str(requirements_file),
+            "--disable-pip-version-check",
+        ],
+        check=True,
+        cwd=str(BASEDIR),
+        env=installer_env,
+        preexec_fn=limit_installer_resources if os.name == "posix" else None,
+    )
+
+
+ensure_requirements()
+
+import discord
 from colorama import Fore, Style, init as colorama_init
 from dotenv import load_dotenv
 import ezcord
@@ -22,6 +95,7 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from uvicorn import Server, Config
 
 # Logger (muss existieren!)
@@ -33,7 +107,6 @@ from logger import logger
 # =============================================================================
 # SETUP & CONFIG
 # =============================================================================
-BASEDIR = Path(__file__).resolve().parent
 load_dotenv(dotenv_path=BASEDIR / 'config' / '.env')
 
 # Lokale Module aus src/bot/core
@@ -104,10 +177,51 @@ _uploads_dir = BASEDIR / "public" / "uploads" / "cms"
 _uploads_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads/cms", StaticFiles(directory=str(_uploads_dir)), name="cms_uploads")
 
+_ticket_uploads_dir = BASEDIR / "public" / "uploads" / "tickets"
+_ticket_uploads_dir.mkdir(parents=True, exist_ok=True)
+app.mount(
+    "/uploads/tickets",
+    StaticFiles(directory=str(_ticket_uploads_dir)),
+    name="ticket_uploads",
+)
+
+
+class DashboardStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        accept = dict(scope.get("headers", [])).get(b"accept", b"")
+        request_path = scope.get("path", "")
+        is_reserved_path = (
+            request_path in {"/v1", "/uploads"}
+            or request_path.startswith(("/v1/", "/uploads/"))
+        )
+        if is_reserved_path or b"text/html" not in accept:
+            return await super().get_response(path, scope)
+
+        try:
+            response = await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            response = None
+
+        if response is None or response.status_code == 404:
+            return await super().get_response("index.html", scope)
+        return response
+
+
 @app.get("/robots.txt", response_class=PlainTextResponse)
 async def robots():
     """Disallow all crawlers for the API."""
     return "User-agent: *\nDisallow: /"
+
+
+_web_build_dir = BASEDIR / "build"
+if (_web_build_dir / "index.html").is_file():
+    app.mount("/", DashboardStaticFiles(directory=str(_web_build_dir), html=True), name="web")
+    logger.info("API", f"Dashboard-Webseite aus {_web_build_dir} wird bereitgestellt")
+else:
+    logger.warning("API", f"Web-Build nicht gefunden: {_web_build_dir}. Zuerst npm run build ausführen.")
+
 
 async def start_webserver():
     """Startet den FastAPI Webserver"""

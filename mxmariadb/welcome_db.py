@@ -3,7 +3,7 @@
 import aiomysql
 import logging
 from typing import Optional, Dict, Any, List
-from datetime import datetime
+from datetime import datetime, timedelta
 from mxmariadb.connector import MariaConnector
 logger = logging.getLogger(__name__)
 
@@ -173,6 +173,29 @@ class WelcomeDatabase(MariaConnector):
                 await conn.commit()
         except Exception as e:
             logger.error(f"Stats update error: {e}")
+
+    async def get_welcome_statistics(self, guild_id: int) -> Dict[str, int]:
+        await self.ensure_connection()
+        today = datetime.now().strftime('%Y-%m-%d')
+        week_start = (datetime.now() - timedelta(days=7)).strftime('%Y-%m-%d')
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    '''
+                    SELECT
+                        COALESCE(SUM(CASE WHEN date = %s THEN joins ELSE 0 END), 0) AS today_joins,
+                        COALESCE(SUM(CASE WHEN date = %s THEN leaves_ ELSE 0 END), 0) AS today_leaves,
+                        COALESCE(SUM(CASE WHEN date >= %s THEN joins ELSE 0 END), 0) AS week_joins,
+                        COALESCE(SUM(CASE WHEN date >= %s THEN leaves_ ELSE 0 END), 0) AS week_leaves,
+                        COALESCE(SUM(joins), 0) AS total_joins,
+                        COALESCE(SUM(leaves_), 0) AS total_leaves
+                    FROM welcome_stats
+                    WHERE guild_id = %s
+                    ''',
+                    (today, today, week_start, week_start, guild_id),
+                )
+                result = await cur.fetchone()
+                return dict(result)
 
     async def get_weekly_stats(self, guild_id: int) -> List[Dict]:
         await self.ensure_connection()

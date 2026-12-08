@@ -40,7 +40,7 @@ class AutoRoleDatabase(MariaConnector):
         return f"{guild_part}-{role_part}-{random_part}"
 
     async def add_autorole(self, guild_id: int, role_id: int) -> str:
-        await self.init_db()
+        await self.ensure_connection()
         autorole_id = self.generate_autorole_id(guild_id, role_id)
 
         async with self.pool.acquire() as conn:
@@ -62,7 +62,7 @@ class AutoRoleDatabase(MariaConnector):
         return autorole_id
 
     async def get_all_autoroles(self, guild_id: int) -> List[Dict]:
-        await self.init_db()
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cur:
                 await cur.execute(
@@ -73,7 +73,7 @@ class AutoRoleDatabase(MariaConnector):
                          "enabled": bool(r['enabled'])} for r in rows]
 
     async def get_autorole(self, autorole_id: str) -> Optional[Dict]:
-        await self.init_db()
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cur:
                 await cur.execute(
@@ -86,7 +86,7 @@ class AutoRoleDatabase(MariaConnector):
                 return None
 
     async def get_enabled_autoroles(self, guild_id: int) -> List[int]:
-        await self.init_db()
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -96,14 +96,14 @@ class AutoRoleDatabase(MariaConnector):
                 return [r[0] for r in rows]
 
     async def remove_autorole(self, autorole_id: str):
-        await self.init_db()
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute("DELETE FROM autoroles WHERE autorole_id = %s", (autorole_id,))
             await conn.commit()
 
     async def toggle_autorole(self, autorole_id: str, enabled: bool):
-        await self.init_db()
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(

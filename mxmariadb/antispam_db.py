@@ -293,5 +293,18 @@ class SpamDB(MariaConnector):
             self.logger.error(f"Error deleting user data for {user_id}: {e}")
             return False
 
+    async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
+        await self.ensure_connection()
+        data = {}
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                for table in ("spam_logs", "spam_whitelist"):
+                    await cur.execute(
+                        f"SELECT * FROM {table} WHERE user_id = %s",
+                        (user_id,)
+                    )
+                    data[table] = [dict(row) for row in await cur.fetchall()]
+        return data
+
     async def cleanup_old_data(self, days: int = 30) -> int:
         return await self.cleanup_old_logs(days_to_keep=days)

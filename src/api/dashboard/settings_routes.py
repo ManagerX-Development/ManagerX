@@ -8,6 +8,7 @@ from .dependencies import (
     get_globalchat_db, get_level_db, get_logging_db, 
     get_autorole_db, get_autodelete_db, get_tempvc_db
 )
+from .guild_routes import check_guild_perms
 from .schemas import (
     GeneralSettingsUpdate, WelcomeSettingsUpdate, AntiSpamSettingsUpdate, 
     GlobalChatSettingsUpdate, LoggingSettingsUpdate, AutoRoleSettingsUpdate, 
@@ -31,7 +32,7 @@ async def send_dashboard_notification(bot_instance, guild_id: int, module_name: 
 
     # Try to find a suitable channel if none provided
     if not channel_id:
-        target_channel = guild.system_channel or guild.text_channels[0]
+        target_channel = guild.system_channel or next(iter(guild.text_channels), None)
     else:
         target_channel = guild.get_channel(channel_id)
 
@@ -54,27 +55,27 @@ async def send_dashboard_notification(bot_instance, guild_id: int, module_name: 
         print(f"Failed to send dashboard notification: {e}")
 
 @router.get("/{guild_id}")
-async def get_settings(guild_id: int, bot = Depends(get_bot)):
+async def get_settings(guild_id: int, user: dict = Depends(get_current_user), bot = Depends(get_bot)):
     """Fetch settings for a specific guild."""
     if not hasattr(bot, 'settings_db'):
          raise HTTPException(status_code=503, detail="Bot database not ready")
          
     try:
-        guild_settings = bot.settings_db.get_guild_settings(guild_id) if hasattr(bot.settings_db, 'get_guild_settings') else {}
+        await check_guild_perms(guild_id, int(user["id"]), bot)
+        await bot.settings_db.ensure_connection()
+        guild_settings = await bot.settings_db.get_guild_settings(guild_id)
         guild_lang = guild_settings.get("language", "de")
         
         return {
             "success": True,
             "data": {
-                "bot_name": bot.user.name,
-                "prefix": "!" ,
-                "auto_mod": True,
-                "welcome_message": False,
                 "language": guild_lang,
                 "user_role_id": str(guild_settings.get("user_role_id")) if guild_settings.get("user_role_id") else None,
                 "team_role_id": str(guild_settings.get("team_role_id")) if guild_settings.get("team_role_id") else None
             }
         }
+    except HTTPException:
+        raise
     except Exception as e:
          raise HTTPException(status_code=500, detail=str(e))
 
@@ -85,18 +86,27 @@ async def update_settings(guild_id: int, data: GeneralSettingsUpdate, user: dict
          raise HTTPException(status_code=503, detail="Bot database not ready")
          
     try:
+        guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
         update_data = data.model_dump(exclude_unset=True)
         if "user_role_id" in update_data and update_data["user_role_id"] is not None:
              update_data["user_role_id"] = int(update_data["user_role_id"])
         if "team_role_id" in update_data and update_data["team_role_id"] is not None:
              update_data["team_role_id"] = int(update_data["team_role_id"])
-             
+
+        for role_key in ("user_role_id", "team_role_id"):
+            role_id = update_data.get(role_key)
+            if role_id is not None and guild.get_role(role_id) is None:
+                raise HTTPException(status_code=400, detail=f"Die ausgewählte Rolle ({role_key}) gehört nicht zu diesem Server.")
+
+        await bot.settings_db.ensure_connection()
         if update_data and hasattr(bot.settings_db, 'update_guild_settings'):
-            bot.settings_db.update_guild_settings(guild_id, **update_data)
+            await bot.settings_db.update_guild_settings(guild_id, **update_data)
 
         user_name = user.get("username", "Unbekannter User")
         await send_dashboard_notification(bot, guild_id, "Allgemein", user_name)
         return {"success": True, "message": "Settings updated"}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save settings: {e}")
 
@@ -115,7 +125,7 @@ async def get_guild_channels(guild_id: int, bot = Depends(get_bot)):
 async def get_welcome_settings(guild_id: int, db = Depends(get_welcome_db)):
     """Fetch welcome-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_welcome_settings(guild_id)
         if settings and "channel_id" in settings and settings["channel_id"]:
             settings["channel_id"] = str(settings["channel_id"])
@@ -136,7 +146,7 @@ async def update_welcome_settings(guild_id: int, data: WelcomeSettingsUpdate, us
         update_data["auto_role_id"] = int(update_data["auto_role_id"])
 
     try:
-        await db.init_db()
+        await db.ensure_connection()
         success = await db.update_welcome_settings(guild_id, **update_data)
         if success:
             user_name = user.get("username", "Unbekannter User")
@@ -156,7 +166,7 @@ async def update_welcome_settings(guild_id: int, data: WelcomeSettingsUpdate, us
 async def get_antispam_settings(guild_id: int, db = Depends(get_antispam_db)):
     """Fetch AntiSpam-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_spam_settings(guild_id)
         if settings and "log_channel_id" in settings and settings["log_channel_id"]:
             settings["log_channel_id"] = str(settings["log_channel_id"])
@@ -168,7 +178,7 @@ async def get_antispam_settings(guild_id: int, db = Depends(get_antispam_db)):
 async def update_antispam_settings(guild_id: int, data: AntiSpamSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_antispam_db), bot = Depends(get_bot)):
     """Update AntiSpam-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         log_channel_id = int(data.log_channel_id) if data.log_channel_id else None
         success = await db.set_spam_settings(
             guild_id, 
@@ -189,7 +199,7 @@ async def update_antispam_settings(guild_id: int, data: AntiSpamSettingsUpdate, 
 async def get_globalchat_settings(guild_id: int, db = Depends(get_globalchat_db)):
     """Fetch GlobalChat-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_guild_settings(guild_id)
         channel_id = await db.get_globalchat_channel(guild_id)
         settings["channel_id"] = str(channel_id) if channel_id else None
@@ -201,25 +211,49 @@ async def get_globalchat_settings(guild_id: int, db = Depends(get_globalchat_db)
 async def update_globalchat_settings(guild_id: int, data: GlobalChatSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_globalchat_db), bot = Depends(get_bot)):
     """Update GlobalChat-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         success = True
         user_name = user.get("username", "Unbekannter User")
         
         new_channel_id = data.channel_id
+        notification_channel_id = None
         if new_channel_id is not None:
-            success = await db.set_globalchat_channel(guild_id, int(new_channel_id))
-        
-        if data.filter_enabled is not None:
-            await db.update_guild_setting(guild_id, "filter_enabled", data.filter_enabled)
-        if data.nsfw_filter is not None:
-            await db.update_guild_setting(guild_id, "nsfw_filter", data.nsfw_filter)
+            if str(new_channel_id).strip():
+                try:
+                    channel_id = int(new_channel_id)
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(status_code=400, detail="Ungültige Kanal-ID.") from exc
+
+                guild = bot.get_guild(guild_id)
+                channel = guild.get_channel(channel_id) if guild else None
+                if guild and channel is None:
+                    try:
+                        channel = await bot.fetch_channel(channel_id)
+                    except discord.HTTPException:
+                        channel = None
+                if not isinstance(channel, discord.TextChannel):
+                    raise HTTPException(status_code=400, detail="Der ausgewählte Textkanal wurde nicht gefunden.")
+                if channel.guild.id != guild_id:
+                    raise HTTPException(status_code=400, detail="Der Kanal gehört nicht zu diesem Server.")
+                if channel.is_nsfw():
+                    raise HTTPException(
+                        status_code=400,
+                        detail="NSFW-markierte Kanäle können nicht als GlobalChat verwendet werden."
+                    )
+                success = await db.set_globalchat_channel(guild_id, channel_id)
+                notification_channel_id = channel_id
+            else:
+                success = await db.remove_globalchat_channel(guild_id)
+
         if data.embed_color is not None:
-            await db.update_guild_setting(guild_id, "embed_color", data.embed_color)
+            success = await db.update_guild_setting(guild_id, "embed_color", data.embed_color) and success
         
         if success:
-            await send_dashboard_notification(bot, guild_id, "Global Chat", user_name, int(new_channel_id) if new_channel_id else None)
+            await send_dashboard_notification(bot, guild_id, "Global Chat", user_name, notification_channel_id)
             
         return {"success": success}
+    except HTTPException:
+        raise
     except Exception as e:
          raise HTTPException(status_code=500, detail=f"Failed to save GlobalChat settings: {e}")
 
@@ -228,7 +262,7 @@ async def update_globalchat_settings(guild_id: int, data: GlobalChatSettingsUpda
 async def get_level_settings(guild_id: int, db = Depends(get_level_db)):
     """Fetch LevelSystem settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_guild_config(guild_id)
         return {"success": True, "data": settings or {}}
     except Exception as e:
@@ -238,7 +272,7 @@ async def get_level_settings(guild_id: int, db = Depends(get_level_db)):
 async def update_level_settings(guild_id: int, data: Dict[str, Any], user: dict = Depends(get_current_user), db = Depends(get_level_db), bot = Depends(get_bot)):
     """Update LevelSystem settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         await db.set_guild_config(guild_id, **data)
         user_name = user.get("username", "Unbekannter User")
         await send_dashboard_notification(bot, guild_id, "Level-System", user_name)
@@ -248,13 +282,31 @@ async def update_level_settings(guild_id: int, data: Dict[str, Any], user: dict 
 
 # --- Logging Module Routes ---
 @router.get("/{guild_id}/logging")
-async def get_logging_settings(guild_id: int, db = Depends(get_logging_db)):
+async def get_logging_settings(guild_id: int, user: dict = Depends(get_current_user), bot = Depends(get_bot), db = Depends(get_logging_db)):
     """Fetch Logging settings."""
     try:
-        await db.init_db()
+        await check_guild_perms(guild_id, int(user["id"]), bot)
+        await db.ensure_connection()
         channels = await db.get_all_log_channels(guild_id)
-        settings = {"channel_id": str(channels.get("general")) if channels.get("general") else None}
+        legacy_channel = channels.get("general")
+        channel_id = legacy_channel or next(
+            (channels.get(log_type) for log_type in ("messages", "members", "moderation", "server", "voice")
+             if channels.get(log_type)),
+            None,
+        )
+        settings = {
+            "enabled": bool(channels),
+            "channel_id": str(channel_id) if channel_id else None,
+            "log_messages": bool(channels.get("messages") or legacy_channel),
+            "log_members": bool(channels.get("members") or legacy_channel),
+            "log_mod": bool(channels.get("moderation") or legacy_channel),
+            "log_server": bool(channels.get("server") or legacy_channel),
+            "log_voice": bool(channels.get("voice") or legacy_channel),
+            "message_content": True,
+        }
         return {"success": True, "data": settings}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {e}")
 
@@ -262,29 +314,84 @@ async def get_logging_settings(guild_id: int, db = Depends(get_logging_db)):
 async def update_logging_settings(guild_id: int, data: LoggingSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_logging_db), bot = Depends(get_bot)):
     """Update Logging settings."""
     try:
-        await db.init_db()
-        if data.channel_id is not None:
-            await db.set_log_channel(guild_id, int(data.channel_id))
-            
+        guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+        await db.ensure_connection()
+
+        if not data.enabled:
+            await db.replace_log_channels(guild_id, {})
+            return {"success": True}
+
+        log_types = {
+            "messages": data.log_messages,
+            "members": data.log_members,
+            "moderation": data.log_mod,
+            "server": data.log_server,
+            "voice": data.log_voice,
+        }
+        enabled_types = [log_type for log_type, enabled in log_types.items() if enabled]
+        if not enabled_types:
+            await db.replace_log_channels(guild_id, {})
+            return {"success": True}
+        if not data.channel_id:
+            raise HTTPException(status_code=400, detail="Wähle zuerst einen Log-Kanal oder ein Forum aus.")
+
+        channel = guild.get_channel(int(data.channel_id))
+        if isinstance(channel, discord.ForumChannel):
+            bot_member = guild.me
+            permissions = channel.permissions_for(bot_member)
+            required_permissions = {
+                "Kanal ansehen": permissions.view_channel,
+                "öffentliche Threads erstellen": permissions.create_public_threads,
+                "Nachrichten in Threads senden": permissions.send_messages_in_threads,
+                "Threads verwalten": permissions.manage_threads,
+                "Links einbetten": permissions.embed_links,
+            }
+            missing = [name for name, allowed in required_permissions.items() if not allowed]
+            if missing:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Dem Bot fehlen im Forum die Rechte: {', '.join(missing)}.",
+                )
+        elif isinstance(channel, discord.TextChannel):
+            permissions = channel.permissions_for(guild.me)
+            if not permissions.view_channel or not permissions.send_messages or not permissions.embed_links:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Der Bot benötigt Kanal ansehen, Nachrichten senden und Links einbetten.",
+                )
+        else:
+            raise HTTPException(status_code=400, detail="Das ausgewählte Ziel ist kein Text- oder Forum-Kanal.")
+
+        await db.replace_log_channels(
+            guild_id,
+            {log_type: channel.id for log_type in enabled_types},
+        )
+
         user_name = user.get("username", "Unbekannter User")
-        await send_dashboard_notification(bot, guild_id, "Server-Log", user_name, int(data.channel_id) if data.channel_id else None)
+        await send_dashboard_notification(bot, guild_id, "Server-Log", user_name)
         return {"success": True}
+    except HTTPException:
+        raise
     except Exception as e:
          raise HTTPException(status_code=500, detail=f"Failed to save logging settings: {e}")
 
 # --- AutoRole Module Routes ---
 @router.get("/{guild_id}/autorole")
-async def get_autorole_settings(guild_id: int, db = Depends(get_autorole_db)):
+async def get_autorole_settings(guild_id: int, user: dict = Depends(get_current_user), db = Depends(get_autorole_db), bot = Depends(get_bot)):
     """Fetch AutoRole settings."""
     try:
-        await db.init_db()
+        await check_guild_perms(guild_id, int(user["id"]), bot)
+        await db.ensure_connection()
         roles = await db.get_all_autoroles(guild_id)
         settings = {}
         if roles:
             settings["role_id"] = str(roles[0]["role_id"])
             settings["enabled"] = roles[0]["enabled"]
-            
+        else:
+            settings = {"role_id": "", "enabled": False}
         return {"success": True, "data": settings}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {e}")
 
@@ -292,28 +399,75 @@ async def get_autorole_settings(guild_id: int, db = Depends(get_autorole_db)):
 async def update_autorole_settings(guild_id: int, data: AutoRoleSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_autorole_db), bot = Depends(get_bot)):
     """Update AutoRole settings."""
     try:
-        await db.init_db()
-        if data.role_id is not None:
-            roles = await db.get_all_autoroles(guild_id)
+        guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+        await db.ensure_connection()
+        roles = await db.get_all_autoroles(guild_id)
+        role_id = str(data.role_id).strip() if data.role_id is not None else None
+        if role_id is not None:
+            if role_id:
+                try:
+                    selected_role_id = int(role_id)
+                except ValueError:
+                    raise HTTPException(status_code=422, detail="Invalid role ID")
+                role_configured = any(int(role["role_id"]) == selected_role_id for role in roles)
+                if not role_configured or data.enabled:
+                    selected_role = guild.get_role(selected_role_id)
+                    if selected_role is None or selected_role.is_default() or selected_role.managed:
+                        raise HTTPException(status_code=400, detail="Role is not assignable on this server")
+                    bot_member = guild.me
+                    if bot_member and (
+                        not bot_member.guild_permissions.manage_roles
+                        or selected_role >= bot_member.top_role
+                    ):
+                        raise HTTPException(status_code=400, detail="Bot cannot assign the selected role")
+                if not role_configured:
+                    for role in roles:
+                        await db.remove_autorole(role["autorole_id"])
+                    await db.add_autorole(guild_id, selected_role_id)
+                    roles = await db.get_all_autoroles(guild_id)
+            else:
+                if data.enabled:
+                    raise HTTPException(status_code=400, detail="Choose a role before enabling Auto-Roles")
+                for role in roles:
+                    await db.remove_autorole(role["autorole_id"])
+                roles = []
+
+        if data.enabled is not None:
+            if data.enabled and not roles:
+                raise HTTPException(status_code=400, detail="Choose a role before enabling Auto-Roles")
             for r in roles:
-                await db.remove_autorole(r["autorole_id"])
-            await db.add_autorole(guild_id, int(data.role_id))
+                await db.toggle_autorole(r["autorole_id"], data.enabled)
 
         user_name = user.get("username", "Unbekannter User")
         await send_dashboard_notification(bot, guild_id, "Auto-Role", user_name)
         return {"success": True}
+    except HTTPException:
+        raise
     except Exception as e:
          raise HTTPException(status_code=500, detail=f"Failed to save autorole settings: {e}")
 
 # --- AutoDelete Module Routes ---
 @router.get("/{guild_id}/autodelete")
-async def get_autodelete_settings(guild_id: int, db = Depends(get_autodelete_db)):
+async def get_autodelete_settings(guild_id: int, user: dict = Depends(get_current_user), db = Depends(get_autodelete_db), bot = Depends(get_bot)):
     """Fetch AutoDelete settings."""
     try:
-        await db.init_db()
-        settings = await db.get_all()
-        # TODO: Filter by guild if the DB supports it
-        return {"success": True, "data": settings or []}
+        guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+        guild_channels = await guild.fetch_channels()
+        text_channel_ids = {channel.id for channel in guild_channels if isinstance(channel, discord.TextChannel)}
+        await db.ensure_connection()
+        settings = [
+            {
+                "channel_id": str(channel_id),
+                "duration": duration,
+                "exclude_pinned": bool(exclude_pinned),
+                "exclude_bots": bool(exclude_bots),
+            }
+            for channel_id, duration, exclude_pinned, exclude_bots in await db.get_all()
+            if channel_id in text_channel_ids
+        ]
+        return {"success": True, "data": settings}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {e}")
 
@@ -321,18 +475,37 @@ async def get_autodelete_settings(guild_id: int, db = Depends(get_autodelete_db)
 async def update_autodelete_settings(guild_id: int, items: List[AutoDeleteItem], user: dict = Depends(get_current_user), db = Depends(get_autodelete_db), bot = Depends(get_bot)):
     """Update AutoDelete settings."""
     try:
-        await db.init_db()
+        guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+        guild_channels = await guild.fetch_channels()
+        text_channel_ids = {channel.id for channel in guild_channels if isinstance(channel, discord.TextChannel)}
+        channel_configs = {}
         for item in items:
-            await db.add_autodelete(
-                int(item.channel_id), 
-                item.duration,
-                item.exclude_pinned,
-                item.exclude_bots
-            )
+            try:
+                channel_id = int(item.channel_id)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Invalid channel ID")
+            if channel_id not in text_channel_ids:
+                raise HTTPException(status_code=400, detail=f"Channel {channel_id} does not belong to this server")
+            if item.duration <= 0:
+                raise HTTPException(status_code=422, detail="Auto-Delete duration must be greater than zero")
+            if channel_id in channel_configs:
+                raise HTTPException(status_code=422, detail=f"Channel {channel_id} is configured more than once")
+            channel_configs[channel_id] = item
+
+        await db.ensure_connection()
+        await db.replace_autodelete_for_channels(
+            list(text_channel_ids),
+            {
+                channel_id: (item.duration, item.exclude_pinned, item.exclude_bots)
+                for channel_id, item in channel_configs.items()
+            }
+        )
         
         user_name = user.get("username", "Unbekannter User")
         await send_dashboard_notification(bot, guild_id, "Auto-Delete", user_name)
         return {"success": True}
+    except HTTPException:
+        raise
     except Exception as e:
          raise HTTPException(status_code=500, detail=f"Failed to save autodelete settings: {e}")
 
@@ -341,7 +514,7 @@ async def update_autodelete_settings(guild_id: int, items: List[AutoDeleteItem],
 async def get_tempvc_settings(guild_id: int, db = Depends(get_tempvc_db)):
     """Fetch TempVC-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         settings = await db.get_tempvc_settings(guild_id)
         if settings:
             data = {
@@ -368,7 +541,7 @@ async def get_tempvc_settings(guild_id: int, db = Depends(get_tempvc_db)):
 async def update_tempvc_settings(guild_id: int, data: TempVCSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_tempvc_db), bot = Depends(get_bot)):
     """Update TempVC-specific settings."""
     try:
-        await db.init_db()
+        await db.ensure_connection()
         creator_channel_id = int(data.creator_channel_id) if data.creator_channel_id else 0
         category_id = int(data.category_id) if data.category_id else 0
         auto_delete_time = int(data.auto_delete_time) if data.auto_delete_time else 0

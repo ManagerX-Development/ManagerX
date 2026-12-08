@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, Sparkles, Zap, Github, Shield, Star } from "lucide-react";
+import { ArrowRight, Sparkles, Zap, GitBranch, Shield, Star } from "lucide-react";
 import { useStats } from "@/hooks/useStats";
 
 const FloatingOrb = ({ className, delay = 0 }: { className: string; delay?: number }) => (
@@ -129,7 +129,7 @@ export const CTA = memo(function CTA() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-3 px-10 py-6 rounded-2xl glass border border-white/10 font-bold text-xl text-white/60 shadow-xl transition-all hover:text-white hover:bg-white/[0.05]"
               >
-                <Github className="w-5 h-5" />
+                <GitBranch className="w-5 h-5" />
                 GitHub
               </motion.a>
             </motion.div>

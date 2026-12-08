@@ -100,6 +100,33 @@ class ManagementDatabase(MariaConnector):
                 )
             await conn.commit()
 
+    async def remove_sync_channel(self, guild_id: int, channel_id: int, sync_group: str):
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "DELETE FROM news_sync WHERE guild_id = %s AND channel_id = %s AND sync_group = %s",
+                    (guild_id, channel_id, sync_group)
+                )
+            await conn.commit()
+
+    async def replace_sync_channel(self, guild_id: int, channel_id: int, is_master: bool, sync_group: str):
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                if is_master:
+                    await cur.execute(
+                        "DELETE FROM news_sync WHERE guild_id = %s AND is_master = TRUE",
+                        (guild_id,)
+                    )
+                await cur.execute(
+                    "DELETE FROM news_sync WHERE guild_id = %s AND channel_id = %s AND sync_group = %s",
+                    (guild_id, channel_id, sync_group)
+                )
+                await cur.execute(
+                    "INSERT INTO news_sync (guild_id, channel_id, is_master, sync_group) VALUES (%s, %s, %s, %s)",
+                    (guild_id, channel_id, is_master, sync_group)
+                )
+            await conn.commit()
+
     async def get_sync_channels(self, sync_group: str = None):
         async with self.pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cur:

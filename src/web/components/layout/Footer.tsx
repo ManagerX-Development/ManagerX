@@ -1,10 +1,10 @@
 import { memo } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Shield, Heart, Github, MessageCircle, ExternalLink, Terminal, Sparkles, Code2, Zap, Users, Rocket, Star, BarChart3, Lock, Info, FileCheck, Activity, LayoutGrid, Milestone } from "lucide-react";
+import { Shield, Heart, GitBranch, MessageCircle, ExternalLink, Terminal, Sparkles, Code2, Zap, Users, Rocket, Star, BarChart3, Lock, Info, FileCheck, Activity, LayoutGrid, Milestone } from "lucide-react";
 
 const socialLinks = [
-  { icon: Github, href: "https://github.com/ManagerX-Development/ManagerX", label: "GitHub" },
+  { icon: GitBranch, href: "https://github.com/ManagerX-Development/ManagerX", label: "GitHub" },
   { icon: MessageCircle, href: "https://discord.gg/9T28DWup3g", label: "Discord Support" },
 ];
 
@@ -151,6 +151,26 @@ export const Footer = memo(function Footer() {
               </div>
             </div>
           </div>
+
+          <a
+            href="https://novium.world"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Novium Hosting-Partner besuchen"
+            className="mb-10 flex flex-col items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">
+              Hosting-Partner
+            </span>
+            <img
+              src="https://logos.storage.novium.world/Master/einzeiler-white.png"
+              alt="Novium"
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="h-8 w-auto max-w-48 object-contain"
+            />
+          </a>
 
           {/* --- FOOTER BOTTOM --- */}
           <div className="flex flex-col md:flex-row items-center justify-between w-full gap-8 pt-8 opacity-40 hover:opacity-100 transition-opacity duration-500">
