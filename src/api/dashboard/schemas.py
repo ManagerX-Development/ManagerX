@@ -92,6 +92,12 @@ class AutoResponderAddRequest(BaseModel):
 class ApplicationQuestionsUpdate(BaseModel):
     questions: List[str]
 
+class BackupCreateRequest(BaseModel):
+    name: str
+
+class BackupRestoreRequest(BaseModel):
+    confirm_guild_replacement: bool = False
+
 # =============================================================================
 # User Models
 # =============================================================================

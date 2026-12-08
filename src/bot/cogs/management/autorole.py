@@ -11,7 +11,7 @@ class AutoRole(commands.Cog):
     
     async def cog_load(self):
         """Wird aufgerufen, wenn der Cog geladen wird"""
-        await self.db.init_db()
+        await self.db.ensure_connection()
     
     autorole = discord.SlashCommandGroup(
         name="autorole",

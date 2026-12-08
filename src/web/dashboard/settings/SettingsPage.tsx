@@ -22,7 +22,8 @@ import {
     Server,
     ChevronRight,
     Home,
-    Search
+    Search,
+    Archive
 } from "lucide-react";
 import { useAuth } from "../../components/core/AuthProvider";
 import { Button } from "../../components/ui/button";
@@ -44,6 +45,7 @@ const OverviewSettings = lazy(() => import("../../components/settings/OverviewSe
 const AutoResponderSettings = lazy(() => import("../../components/settings/AutoResponderSettings"));
 const NewsSyncSettings = lazy(() => import("../../components/settings/NewsSyncSettings"));
 const ApplicationSettings = lazy(() => import("../../components/settings/ApplicationSettings"));
+const BackupSettings = lazy(() => import("../../components/settings/BackupSettings"));
 
 import { API_URL } from "../../lib/api";
 import { toast, Toaster } from "sonner";
@@ -100,6 +102,7 @@ const navSections = [
             { value: "autoresponder", icon: Brain, label: "Auto-Responder", badge: null },
             { value: "newssync", icon: Radio, label: "News-Network", badge: null },
             { value: "applications", icon: ClipboardList, label: "Bewerbungen", badge: null },
+            { value: "backups", icon: Archive, label: "Server-Backups", badge: null },
         ]
     }
 ];
@@ -471,6 +474,7 @@ export default function SettingsPage() {
                                     {activeTab === "autoresponder" && (guildId ? <AutoResponderSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "newssync" && (guildId ? <NewsSyncSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "applications" && (guildId ? <ApplicationSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
+                                    {activeTab === "backups" && (guildId ? <BackupSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                 </Suspense>
                             </motion.div>
                         </AnimatePresence>

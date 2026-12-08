@@ -52,7 +52,10 @@ class LevelDatabase(MariaConnector):
     async def _ensure_initialized(self):
         """Lazy init: create tables on first use if not already done."""
         if not self._initialized:
-            await self.init_db()
+            await self.ensure_connection()
+            if not self._initialized:
+                await self.load_caches()
+                self._initialized = True
 
     async def init_db(self):
         """Create tables and load caches."""

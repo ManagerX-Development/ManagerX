@@ -3,6 +3,7 @@ import os
 import aiomysql
 import asyncio
 import logging
+import warnings
 from dotenv import load_dotenv
 from pathlib import Path
 
@@ -60,7 +61,14 @@ class MariaConnector:
         if cls_name not in MariaConnector._initialized:
             MariaConnector._initialized.add(cls_name)
             try:
-                await self.init_db()
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        "ignore",
+                        message=r"(?:Table .+ already exists|Duplicate column name .+|Duplicate key name .+)",
+                        category=Warning,
+                        module=r"aiomysql\.cursors",
+                    )
+                    await self.init_db()
                 logger.info(f"[{cls_name}] init_db() erfolgreich.")
             except Exception as e:
                 MariaConnector._initialized.discard(cls_name)
