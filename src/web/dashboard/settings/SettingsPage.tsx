@@ -23,7 +23,8 @@ import {
     ChevronRight,
     Home,
     Search,
-    Archive
+    Archive,
+    Ticket
 } from "lucide-react";
 import { useAuth } from "../../components/core/AuthProvider";
 import { Button } from "../../components/ui/button";
@@ -46,6 +47,7 @@ const AutoResponderSettings = lazy(() => import("../../components/settings/AutoR
 const NewsSyncSettings = lazy(() => import("../../components/settings/NewsSyncSettings"));
 const ApplicationSettings = lazy(() => import("../../components/settings/ApplicationSettings"));
 const BackupSettings = lazy(() => import("../../components/settings/BackupSettings"));
+const TicketSettings = lazy(() => import("../../components/settings/TicketSettings"));
 
 import { API_URL } from "../../lib/api";
 import { toast, Toaster } from "sonner";
@@ -103,6 +105,7 @@ const navSections = [
             { value: "newssync", icon: Radio, label: "News-Network", badge: null },
             { value: "applications", icon: ClipboardList, label: "Bewerbungen", badge: null },
             { value: "backups", icon: Archive, label: "Server-Backups", badge: null },
+            { value: "tickets", icon: Ticket, label: "Ticket-System", badge: null },
         ]
     }
 ];
@@ -475,6 +478,15 @@ export default function SettingsPage() {
                                     {activeTab === "newssync" && (guildId ? <NewsSyncSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "applications" && (guildId ? <ApplicationSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "backups" && (guildId ? <BackupSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
+                                    {activeTab === "tickets" && (guildId ? (
+                                        <TicketSettings
+                                            guildId={guildId}
+                                            token={token}
+                                            categories={guildData.categories}
+                                            roles={guildData.roles}
+                                            channels={channelDataGuildId === guildId ? guildData.channels : []}
+                                        />
+                                    ) : <NoGuildPlaceholder />)}
                                 </Suspense>
                             </motion.div>
                         </AnimatePresence>

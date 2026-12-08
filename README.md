@@ -163,6 +163,40 @@ database:
     path: "data/sqlite/managerx.sqlite3"
 ```
 
+### Discord-Ticket-System
+
+Das Ticket-System wird im Server mit einer Person eingerichtet, die **Server
+verwalten** darf:
+
+1. `/tickets setup` wählen und Ticket-Kategorie, Support-Rolle, Log-Kanal,
+   Ticket-Limit und optional Erinnerungen bei Inaktivität setzen (0 deaktiviert
+   Erinnerungen).
+2. Mit `/tickets add-category` Ticket-Bereiche anlegen. Optionale Fragen werden
+   jeweils in eine eigene Zeile geschrieben (bis zu fünf Fragen pro Bereich).
+3. Im Dashboard unter **Einstellungen → Ticket-System** Panel-Titel,
+   Beschreibung, Farbe und optional ein eigenes PNG-, JPEG-, WebP- oder
+   GIF-Banner (maximal 8 MB) konfigurieren.
+4. Mit `/tickets panel` das Erstellungs-Panel im aktuellen Kanal posten.
+
+Banner-Uploads werden öffentlich unter `/uploads/tickets/` bereitgestellt, damit
+Discord sie im Panel anzeigen kann. Das Dashboard erlaubt Server-Administratoren
+außerdem, Ticket-Kategorie, Support-Rolle, Log-Kanal, Ticket-Limit und
+Inaktivitäts-Erinnerungen zu bearbeiten.
+
+Das Support-Team kann Tickets über die Buttons übernehmen/freigeben und mit
+`/tickets priority` priorisieren. Mit `/tickets add-user`,
+`/tickets remove-user` und `/tickets participants` wird der Zugriff verwaltet.
+Ticket-Ersteller und Support-Team können Tickets mit einem optionalen
+Schließgrund schließen oder wieder öffnen. `/tickets list` zeigt Tickets,
+`/tickets stats` die Kennzahlen.
+
+Antwortvorlagen werden mit `/tickets template-add` gespeichert, mit
+`/tickets template-list` angezeigt und mit `/tickets reply` im Ticket gesendet;
+`{user}` und `{ticket_id}` sind verfügbare Platzhalter. In `/tickets setup`
+kann eine Inaktivitäts-Erinnerung an das Team aktiviert werden (0 Stunden
+deaktiviert sie). Beim Schließen wird ein Transkript mit Nachrichten, Anhängen
+und Ticket-Aktivitäten im eingestellten Log-Kanal abgelegt. Transkripte werden
+nicht automatisch gelöscht. Geschlossene Tickets kann das Support-Team löschen.
 
 
 

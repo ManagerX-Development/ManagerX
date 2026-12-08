@@ -177,6 +177,14 @@ _uploads_dir = BASEDIR / "public" / "uploads" / "cms"
 _uploads_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads/cms", StaticFiles(directory=str(_uploads_dir)), name="cms_uploads")
 
+_ticket_uploads_dir = BASEDIR / "public" / "uploads" / "tickets"
+_ticket_uploads_dir.mkdir(parents=True, exist_ok=True)
+app.mount(
+    "/uploads/tickets",
+    StaticFiles(directory=str(_ticket_uploads_dir)),
+    name="ticket_uploads",
+)
+
 
 class DashboardStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):

@@ -23,4 +23,5 @@ from .economy_db import EconomyDatabase
 from .management_db import ManagementDatabase
 from .cms_db import CMSDatabase
 from .blacklist_db import BlacklistDatabase
+from .ticket_db import TicketDatabase
 from mx_handler import TranslationHandler

@@ -131,6 +131,7 @@ features:
       autodelete: true
       autorole: true
       database_backup: true
+      tickets: true
     guild:
       levelsystem: true
       welcome: true
