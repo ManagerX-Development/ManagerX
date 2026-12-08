@@ -152,6 +152,26 @@ export const Footer = memo(function Footer() {
             </div>
           </div>
 
+          <a
+            href="https://novium.world"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Novium Hosting-Partner besuchen"
+            className="mb-10 flex flex-col items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">
+              Hosting-Partner
+            </span>
+            <img
+              src="https://logos.storage.novium.world/Master/einzeiler-white.png"
+              alt="Novium"
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="h-8 w-auto max-w-48 object-contain"
+            />
+          </a>
+
           {/* --- FOOTER BOTTOM --- */}
           <div className="flex flex-col md:flex-row items-center justify-between w-full gap-8 pt-8 opacity-40 hover:opacity-100 transition-opacity duration-500">
             <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest">

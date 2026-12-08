@@ -88,7 +88,7 @@ ManagerX basiert auf einem modernen und erweiterbaren Tech-Stack:
 - **Core**: Python 3.10+ & [Pycord](https://pycord.dev)
 - **Framework**: [Ezcord](https://github.com/ezcord-dev/ezcord) für schnelles Cog-Management
 - **UI Components**: Discord Container & DesignerView (v2)
-- **Database**: MariaDB (MxMariaDB) für hohe Skalierbarkeit und Performance
+- **Database**: MariaDB (Standard) oder SQLite
 - **API/Dashboard**: FastAPI & React/Vite (TailwindCSS)
 
 <br>
@@ -98,7 +98,8 @@ ManagerX basiert auf einem modernen und erweiterbaren Tech-Stack:
 ## 🚀 Installation & Setup
 
 ### 📋 Voraussetzungen
-- Python 3.10 oder höher
+- Python 3.10 bis einschließlich 3.13
+- Node.js und npm, um das Dashboard einmalig zu bauen
 - Ein Discord Bot Token (erhältlich im [Developer Portal](https://discord.com/developers/applications))
 - Git (für die Source-Installation)
 
@@ -108,10 +109,16 @@ ManagerX basiert auf einem modernen und erweiterbaren Tech-Stack:
 git clone https://github.com/ManagerX-Development/ManagerX.git
 cd ManagerX
 
-# Setup & Start
+# Python-Abhängigkeiten
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements/req.txt
+
+# Dashboard bauen (Node.js wird nur für diesen Schritt benötigt)
+npm ci
+npm run build
+
+# API, Dashboard und Bot gemeinsam starten
 python main.py
 ```
 
@@ -121,13 +128,40 @@ python main.py
 git clone https://github.com/ManagerX-Development/ManagerX.git
 cd ManagerX
 
-# Setup & Start
+# Python-Abhängigkeiten
 python -m venv venv
 venv\Scripts\activate
-pip install -r requirements/prod.txt
+pip install -r requirements\req.txt
+
+# Dashboard bauen (Node.js wird nur für diesen Schritt benötigt)
+npm ci
+npm run build
+
+# API, Dashboard und Bot gemeinsam starten
 python main.py
 ```
 
+Der Produktions-Build liegt danach in `build/` und wird beim Start von `main.py`
+von FastAPI auf demselben Host und Port wie die API bereitgestellt. Im Build
+verwendet das Frontend standardmäßig die relative API-Adresse `/v1`; für eine
+separate API kann beim Build `VITE_API_URL` gesetzt werden.
+
+### Datenbank auswählen
+
+Das Backend wird in `config/config.yaml` unter `database.backend` ausgewählt.
+MariaDB bleibt Standard; für SQLite den Wert auf `sqlite` ändern. Die SQLite-Datei
+liegt standardmäßig separat unter `data/sqlite/managerx.sqlite3`; den Pfad kannst
+du über `database.sqlite.path` ändern. Der Ordner wird beim Start automatisch
+angelegt. MariaDB-Zugangsdaten bleiben in `config/.env` (`DB_HOST`, `DB_PORT`,
+`DB_USER`, `DB_PASSWORD` und `DB_NAME`). Ein Backend-Wechsel kopiert keine
+vorhandenen Daten automatisch.
+
+```yaml
+database:
+  backend: "sqlite" # mariadb oder sqlite
+  sqlite:
+    path: "data/sqlite/managerx.sqlite3"
+```
 
 
 

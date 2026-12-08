@@ -115,7 +115,7 @@ class About(ezcord.Cog):
             year=datetime.now().year,
             version="2.0.0"
         )
-        container.add_text(footer)
+        container.add_text(f"{footer}\n\n-# Gehostet von [Novium](https://novium.world)")
         
         # Send View
         view = discord.ui.DesignerView(container, timeout=0)

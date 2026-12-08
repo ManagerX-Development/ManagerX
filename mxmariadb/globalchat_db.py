@@ -15,6 +15,9 @@ class GlobalChatDatabase(MariaConnector):
 
     def __init__(self):
         super().__init__()
+        self.daily_stats_table = (
+            "globalchat_daily_stats" if self.backend == "sqlite" else "daily_stats"
+        )
 
     async def _ensure_pool(self):
         """Stellt sicher, dass die Verbindung steht."""
@@ -97,8 +100,6 @@ class GlobalChatDatabase(MariaConnector):
                     await cur.execute("""
                         CREATE TABLE IF NOT EXISTS guild_settings (
                             guild_id BIGINT PRIMARY KEY,
-                            filter_enabled TINYINT(1) DEFAULT 1,
-                            nsfw_filter TINYINT(1) DEFAULT 1,
                             embed_color VARCHAR(10) DEFAULT '#5865F2',
                             custom_webhook_name VARCHAR(255),
                             max_message_length INT DEFAULT 1900,
@@ -107,8 +108,8 @@ class GlobalChatDatabase(MariaConnector):
                     """)
 
                     # Daily Stats Table
-                    await cur.execute("""
-                        CREATE TABLE IF NOT EXISTS daily_stats (
+                    await cur.execute(f"""
+                        CREATE TABLE IF NOT EXISTS {self.daily_stats_table} (
                             date DATE PRIMARY KEY,
                             total_messages BIGINT DEFAULT 0,
                             active_guilds INT DEFAULT 0,
@@ -177,9 +178,8 @@ class GlobalChatDatabase(MariaConnector):
             async with self.pool.acquire() as conn:
                 async with conn.cursor() as cur:
                     await cur.execute("DELETE FROM globalchat_channels WHERE guild_id = %s", (guild_id,))
-                    changes = cur.rowcount
                 await conn.commit()
-            return changes > 0
+            return True
         except Exception as e:
             logger.error(f"Error removing GlobalChat channel: {e}")
             return False
@@ -245,6 +245,17 @@ class GlobalChatDatabase(MariaConnector):
         except Exception as e:
             logger.error(f"Error retrieving history: {e}")
             return []
+
+    async def get_user_message_count(self, user_id: int) -> int:
+        if not await self._ensure_pool():
+            raise RuntimeError("Global chat database is unavailable")
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT COUNT(*) FROM message_log WHERE user_id = %s",
+                    (user_id,),
+                )
+                return (await cur.fetchone())[0]
 
     # ------------------------------------------------------------------
     # Blacklist
@@ -327,15 +338,27 @@ class GlobalChatDatabase(MariaConnector):
             await self._ensure_pool()
             async with self.pool.acquire() as conn:
                 async with conn.cursor(aiomysql.DictCursor) as cur:
-                    await cur.execute("SELECT * FROM guild_settings WHERE guild_id = %s", (guild_id,))
+                    await cur.execute(
+                        "SELECT guild_id, embed_color, custom_webhook_name, max_message_length "
+                        "FROM guild_settings WHERE guild_id = %s",
+                        (guild_id,)
+                    )
                     res = await cur.fetchone()
                     if res: return dict(res)
-                    return {'guild_id': guild_id, 'filter_enabled': True, 'nsfw_filter': True, 'embed_color': '#5865F2'}
+                    return {
+                        'guild_id': guild_id,
+                        'embed_color': '#5865F2',
+                        'custom_webhook_name': None,
+                        'max_message_length': 1900,
+                    }
         except Exception as e:
             logger.error(f"Error getting settings: {e}")
             return {}
 
     async def update_guild_setting(self, guild_id: int, setting_name: str, value) -> bool:
+        if setting_name not in {'embed_color', 'custom_webhook_name', 'max_message_length'}:
+            logger.warning("Rejected unsupported GlobalChat setting: %s", setting_name)
+            return False
         try:
             await self._ensure_pool()
             async with self.pool.acquire() as conn:
@@ -358,7 +381,9 @@ class GlobalChatDatabase(MariaConnector):
                 async with conn.cursor(aiomysql.DictCursor) as cur:
                     await cur.execute("SELECT COUNT(*) AS cnt FROM globalchat_channels WHERE is_active = 1")
                     active_guilds = (await cur.fetchone())['cnt']
-                    await cur.execute("SELECT total_messages FROM daily_stats WHERE date = CURDATE()")
+                    await cur.execute(
+                        f"SELECT total_messages FROM {self.daily_stats_table} WHERE date = CURDATE()"
+                    )
                     today = await cur.fetchone()
                     today_msg = today['total_messages'] if today else 0
                     await cur.execute("SELECT COALESCE(SUM(message_count), 0) AS total FROM globalchat_channels")
@@ -375,8 +400,8 @@ class GlobalChatDatabase(MariaConnector):
                 async with conn.cursor() as cur:
                     await cur.execute("SELECT COUNT(*) FROM globalchat_channels")
                     cnt = (await cur.fetchone())[0]
-                    await cur.execute("""
-                        INSERT INTO daily_stats (date, total_messages, active_guilds) 
+                    await cur.execute(f"""
+                        INSERT INTO {self.daily_stats_table} (date, total_messages, active_guilds)
                         VALUES (CURDATE(), 1, %s) 
                         ON DUPLICATE KEY UPDATE total_messages = total_messages + 1, active_guilds = %s
                     """, (cnt, cnt))
@@ -395,7 +420,9 @@ class GlobalChatDatabase(MariaConnector):
                 async with conn.cursor() as cur:
                     await cur.execute("DELETE FROM message_log WHERE timestamp < DATE_SUB(NOW(), INTERVAL %s DAY)", (days,))
                     await cur.execute("DELETE FROM globalchat_blacklist WHERE expires_at < NOW() AND is_permanent = 0")
-                    await cur.execute("DELETE FROM daily_stats WHERE date < DATE_SUB(CURDATE(), INTERVAL 90 DAY)")
+                    await cur.execute(
+                        f"DELETE FROM {self.daily_stats_table} WHERE date < DATE_SUB(CURDATE(), INTERVAL 90 DAY)"
+                    )
                 await conn.commit()
                 logger.info(f"Cleanup completed for data older than {days} days")
         except Exception as e:

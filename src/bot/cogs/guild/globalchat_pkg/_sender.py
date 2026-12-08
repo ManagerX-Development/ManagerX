@@ -40,6 +40,11 @@ class GlobalChatSender:
                     logger.warning(f"⚠️ Channel {channel_id} konnte nicht abgerufen werden.")
                     return False
 
+            is_nsfw = getattr(channel, "is_nsfw", None)
+            if callable(is_nsfw) and is_nsfw():
+                logger.debug("GlobalChat-Zielkanal %s ist NSFW-markiert; Nachricht wird nicht gesendet.", channel_id)
+                return False
+
             if hasattr(channel, 'guild') and channel.guild:
                 perms = channel.permissions_for(channel.guild.me)
                 if not perms.send_messages or not perms.embed_links:

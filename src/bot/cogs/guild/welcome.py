@@ -14,7 +14,6 @@ import json
 import io
 import logging
 from typing import Optional, Dict, Any
-import aiosqlite
 from datetime import datetime
 import ezcord
 from discord.ui import Container
@@ -1245,31 +1244,7 @@ class WelcomeSystem(ezcord.Cog):
             
             # Aktuelle Statistiken aus der DB holen
             try:
-                async with aiosqlite.connect(self.db.db_path) as conn:
-                    # Heute
-                    today = datetime.now().strftime('%Y-%m-%d')
-                    cursor = await conn.execute(
-                        'SELECT joins, leaves FROM welcome_stats WHERE guild_id = ? AND date = ?',
-                        (ctx.guild.id, today)
-                    )
-                    today_stats = await cursor.fetchone()
-                    
-                    # Letzte 7 Tage
-                    cursor = await conn.execute('''
-                        SELECT SUM(joins) as total_joins, SUM(leaves) as total_leaves 
-                        FROM welcome_stats 
-                        WHERE guild_id = ? AND date >= date('now', '-7 days')
-                    ''', (ctx.guild.id,))
-                    week_stats = await cursor.fetchone()
-                    
-                    # Gesamt
-                    cursor = await conn.execute('''
-                        SELECT SUM(joins) as total_joins, SUM(leaves) as total_leaves 
-                        FROM welcome_stats 
-                        WHERE guild_id = ?
-                    ''', (ctx.guild.id,))
-                    total_stats = await cursor.fetchone()
-                    
+                stats = await self.db.get_welcome_statistics(ctx.guild.id)
                 embed = discord.Embed(
                     title="📊 Welcome Statistiken",
                     description=f"Statistiken für **{ctx.guild.name}**",
@@ -1277,8 +1252,8 @@ class WelcomeSystem(ezcord.Cog):
                 )
                 
                 # Heute
-                today_joins = today_stats[0] if today_stats else 0
-                today_leaves = today_stats[1] if today_stats else 0
+                today_joins = stats["today_joins"]
+                today_leaves = stats["today_leaves"]
                 embed.add_field(
                     name="📅 Heute",
                     value=f"👋 **Beigetreten:** {today_joins}\n🚪 **Verlassen:** {today_leaves}",
@@ -1286,8 +1261,8 @@ class WelcomeSystem(ezcord.Cog):
                 )
                 
                 # Diese Woche
-                week_joins = week_stats[0] if week_stats and week_stats[0] else 0
-                week_leaves = week_stats[1] if week_stats and week_stats[1] else 0
+                week_joins = stats["week_joins"]
+                week_leaves = stats["week_leaves"]
                 embed.add_field(
                     name="📅 Diese Woche",
                     value=f"👋 **Beigetreten:** {week_joins}\n🚪 **Verlassen:** {week_leaves}",
@@ -1295,8 +1270,8 @@ class WelcomeSystem(ezcord.Cog):
                 )
                 
                 # Gesamt
-                total_joins = total_stats[0] if total_stats and total_stats[0] else 0
-                total_leaves = total_stats[1] if total_stats and total_stats[1] else 0
+                total_joins = stats["total_joins"]
+                total_leaves = stats["total_leaves"]
                 embed.add_field(
                     name="📊 Gesamt",
                     value=f"👋 **Beigetreten:** {total_joins}\n🚪 **Verlassen:** {total_leaves}",

@@ -38,8 +38,6 @@ class AntiSpamSettingsUpdate(BaseModel):
 
 class GlobalChatSettingsUpdate(BaseModel):
     channel_id: Optional[Union[str, int]] = None
-    filter_enabled: Optional[bool] = None
-    nsfw_filter: Optional[bool] = None
     embed_color: Optional[str] = None
 
 class LoggingSettingsUpdate(BaseModel):

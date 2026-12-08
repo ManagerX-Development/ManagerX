@@ -1,5 +1,6 @@
 import discord
 import re
+import unicodedata
 from typing import Tuple, Dict
 from mxmariadb import GlobalChatDatabase
 from ._config import GlobalChatConfig
@@ -16,7 +17,33 @@ class MessageValidator:
 
     def _compile_patterns(self):
         self.invite_pattern = re.compile(self.config.DISCORD_INVITE_PATTERN)
-        self.url_pattern = re.compile(self.config.URL_PATTERN)
+        self.blocked_patterns = [
+            self._compile_keyword_pattern(keyword)
+            for keyword in self.config.BLOCKED_KEYWORDS
+        ]
+
+    @staticmethod
+    def _compile_keyword_pattern(keyword: str) -> re.Pattern:
+        parts = [
+            r"[\W_]*".join(re.escape(character) for character in part)
+            for part in keyword.casefold().split()
+        ]
+        return re.compile(r"(?<!\w)" + r"[\W_]+".join(parts) + r"(?!\w)")
+
+    @staticmethod
+    def _normalize_content(content: str) -> str:
+        content = unicodedata.normalize("NFKC", content).casefold()
+        content = content.translate(str.maketrans({
+            "0": "o",
+            "1": "i",
+            "3": "e",
+            "4": "a",
+            "5": "s",
+            "7": "t",
+            "@": "a",
+            "$": "s",
+        }))
+        return content
 
     async def validate_message(self, message: discord.Message, settings: Dict) -> Tuple[bool, str]:
         if message.author.bot:
@@ -43,32 +70,28 @@ class MessageValidator:
             if not valid:
                 return False, f"Ungültige Anhänge: {reason}"
 
-        if settings.get('filter_enabled', True):
-            is_filtered, filter_reason = self.check_filtered_content(message.content)
-            if is_filtered:
-                return False, f"Gefilterte Inhalte: {filter_reason}"
+        is_filtered, filter_reason = self.check_filtered_content(message.content)
+        if is_filtered:
+            return False, f"Gefilterte Inhalte: {filter_reason}"
 
-        if settings.get('nsfw_filter', True):
-            if self.check_nsfw_content(message.content):
-                return False, "NSFW Inhalt erkannt"
+        if self.check_blocked_content(message.content):
+            return False, "Gefilterte Inhalte: unzulässige Begriffe"
 
         return True, "OK"
 
     def check_filtered_content(self, content: str) -> Tuple[bool, str]:
         if not content:
             return False, ""
-        if self.invite_pattern.search(content):
+        normalized = self._normalize_content(content)
+        if self.invite_pattern.search(normalized):
             return True, "Discord Invite"
         return False, ""
 
-    def check_nsfw_content(self, content: str) -> bool:
+    def check_blocked_content(self, content: str) -> bool:
         if not content:
             return False
-        content_lower = content.lower()
-        for keyword in self.config.NSFW_KEYWORDS:
-            if re.search(r'\b' + re.escape(keyword) + r'\b', content_lower):
-                return True
-        return False
+        normalized = self._normalize_content(content)
+        return any(pattern.search(normalized) for pattern in self.blocked_patterns)
 
     def clean_content(self, content: str) -> str:
         if not content:

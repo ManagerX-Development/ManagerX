@@ -392,6 +392,16 @@ class StatsDB(MariaConnector):
                 logger.error(f"get_global_user_info fehlgeschlagen: {e}")
                 return None
 
+    async def set_user_privacy(self, user_id: int, is_private: bool):
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE global_user_levels SET is_private = %s WHERE user_id = %s",
+                    (is_private, user_id),
+                )
+            await conn.commit()
+
     async def get_user_privacy_data(self, user_id: int) -> Dict[str, List[Dict]]:
         await self.ensure_connection()
         tables = (

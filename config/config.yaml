@@ -108,6 +108,9 @@ performance:
 
 # Database & Backup
 database:
+  backend: "mariadb" # mariadb or sqlite
+  sqlite:
+    path: "data/sqlite/managerx.sqlite3"
   backup_enabled: true
   backup_interval_hours: 24
   max_retention: 7

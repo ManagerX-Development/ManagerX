@@ -36,6 +36,7 @@ class SettingsDB(MariaConnector):
         logger.info("MariaDB settings tables initialized")
 
     async def set_user_language(self, user_id: int, lang_code: str):
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute("""
@@ -45,6 +46,7 @@ class SettingsDB(MariaConnector):
             await conn.commit()
 
     async def get_user_language(self, user_id: int) -> str:
+        await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(

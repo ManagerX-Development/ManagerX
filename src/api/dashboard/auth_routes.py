@@ -18,10 +18,10 @@ router = APIRouter(
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7 # 7 days
 
 # Discord OAuth Setup
-CLIENT_ID = os.getenv("DISCORD_CLIENT_ID")
+DASHBOARD_URL = os.getenv("DASHBOARD_URL", "http://localhost:8080").rstrip("/")
+CLIENT_ID = os.getenv("DISCORD_CLIENT_ID", "1542970562588975135")
 CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET")
-REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", "http://localhost:8080/dash/auth/callback")
-DASHBOARD_URL = os.getenv("DASHBOARD_URL", "http://localhost:8080")
+REDIRECT_URI = os.getenv("DISCORD_REDIRECT_URI", f"{DASHBOARD_URL}/auth/callback")
 
 def create_access_token(data: dict):
     to_encode = data.copy()

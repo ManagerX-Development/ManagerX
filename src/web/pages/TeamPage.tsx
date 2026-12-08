@@ -2,7 +2,7 @@ import { memo, useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Navbar } from "../components/layout/Navbar";
 import { Footer } from "../components/layout/Footer";
-import { GitBranch, Twitter, Globe, Heart, Shield, Code2, Sparkles, Coffee, Youtube, Instagram } from "lucide-react";
+import { GitBranch, AtSign, Globe, Heart, Shield, Code2, Sparkles, Coffee, Video, Camera } from "lucide-react";
 import { API_URL } from "../lib/api";
 import { SEO } from "../components/layout/SEO";
 
@@ -58,17 +58,17 @@ export const TeamPage = memo(function TeamPage() {
                         )}
                         {member.youtube && (
                             <a href={member.youtube} target="_blank" rel="noopener noreferrer" className="p-3 bg-white/5 rounded-xl text-slate-400 hover:text-[#FF0000] hover:bg-white/10 transition-all" title="YouTube">
-                                <Youtube className="w-5 h-5" />
+                                <Video className="w-5 h-5" />
                             </a>
                         )}
                         {member.instagram && (
                             <a href={member.instagram} target="_blank" rel="noopener noreferrer" className="p-3 bg-white/5 rounded-xl text-slate-400 hover:text-[#E4405F] hover:bg-white/10 transition-all" title="Instagram">
-                                <Instagram className="w-5 h-5" />
+                                <Camera className="w-5 h-5" />
                             </a>
                         )}
                         {member.twitter && (
                             <a href={member.twitter} target="_blank" rel="noopener noreferrer" className="p-3 bg-white/5 rounded-xl text-slate-400 hover:text-[#1DA1F2] hover:bg-white/10 transition-all" title="Twitter">
-                                <Twitter className="w-5 h-5" />
+                                <AtSign className="w-5 h-5" />
                             </a>
                         )}
                         {member.website && (

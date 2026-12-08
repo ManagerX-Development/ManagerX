@@ -56,11 +56,13 @@ async def get_guild_channels(guild_id: int, user: dict = Depends(get_current_use
 
     def serialize_channel(channel):
         category = getattr(channel, "category", None)
+        is_nsfw = getattr(channel, "is_nsfw", None)
         return {
             "id": str(channel.id),
             "name": channel.name,
             "category_name": category.name if category else None,
             "position": getattr(channel, "position", 0),
+            "nsfw": bool(is_nsfw()) if callable(is_nsfw) else False,
         }
 
     text_channels = sorted(

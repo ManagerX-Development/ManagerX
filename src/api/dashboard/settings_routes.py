@@ -216,20 +216,44 @@ async def update_globalchat_settings(guild_id: int, data: GlobalChatSettingsUpda
         user_name = user.get("username", "Unbekannter User")
         
         new_channel_id = data.channel_id
+        notification_channel_id = None
         if new_channel_id is not None:
-            success = await db.set_globalchat_channel(guild_id, int(new_channel_id))
-        
-        if data.filter_enabled is not None:
-            await db.update_guild_setting(guild_id, "filter_enabled", data.filter_enabled)
-        if data.nsfw_filter is not None:
-            await db.update_guild_setting(guild_id, "nsfw_filter", data.nsfw_filter)
+            if str(new_channel_id).strip():
+                try:
+                    channel_id = int(new_channel_id)
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(status_code=400, detail="Ungültige Kanal-ID.") from exc
+
+                guild = bot.get_guild(guild_id)
+                channel = guild.get_channel(channel_id) if guild else None
+                if guild and channel is None:
+                    try:
+                        channel = await bot.fetch_channel(channel_id)
+                    except discord.HTTPException:
+                        channel = None
+                if not isinstance(channel, discord.TextChannel):
+                    raise HTTPException(status_code=400, detail="Der ausgewählte Textkanal wurde nicht gefunden.")
+                if channel.guild.id != guild_id:
+                    raise HTTPException(status_code=400, detail="Der Kanal gehört nicht zu diesem Server.")
+                if channel.is_nsfw():
+                    raise HTTPException(
+                        status_code=400,
+                        detail="NSFW-markierte Kanäle können nicht als GlobalChat verwendet werden."
+                    )
+                success = await db.set_globalchat_channel(guild_id, channel_id)
+                notification_channel_id = channel_id
+            else:
+                success = await db.remove_globalchat_channel(guild_id)
+
         if data.embed_color is not None:
-            await db.update_guild_setting(guild_id, "embed_color", data.embed_color)
+            success = await db.update_guild_setting(guild_id, "embed_color", data.embed_color) and success
         
         if success:
-            await send_dashboard_notification(bot, guild_id, "Global Chat", user_name, int(new_channel_id) if new_channel_id else None)
+            await send_dashboard_notification(bot, guild_id, "Global Chat", user_name, notification_channel_id)
             
         return {"success": success}
+    except HTTPException:
+        raise
     except Exception as e:
          raise HTTPException(status_code=500, detail=f"Failed to save GlobalChat settings: {e}")
 

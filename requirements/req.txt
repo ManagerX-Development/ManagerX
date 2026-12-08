@@ -18,6 +18,7 @@ aiohappyeyeballs==2.6.1
 aiohttp==3.14.4
 aiosignal==1.4.0
 aiosqlite==0.22.1
+aiomysql==0.2.0
 anyio==4.14.2
 frozenlist==1.8.0
 multidict==6.9.1
@@ -40,7 +41,7 @@ httpx==0.28.1
 httpcore==1.0.9
 h11==0.16.0
 urllib3==2.8.0
-yarl==1.23.0
+yarl==1.25.1
 certifi==2026.10.18
 charset-normalizer==3.4.7
 idna==3.15
@@ -63,7 +64,6 @@ mdurl==0.1.2
 click==8.4.0
 psutil==7.2.2
 python-dotenv==1.2.2
-timedelta==2020.12.3
 pytz==2026.2
 datetime==6.0
 six==1.17.0
