@@ -171,7 +171,7 @@ export const Nutzungsbedingungen = memo(function Nutzungsbedingungen() {
 
             <Section id="overview" title="1. Übersicht & Geltungsbereich" icon={Info}>
               <p>
-                ManagerX ist ein Discord-Bot, der Server-Management, Moderation, Leveling und Unterhaltungsfunktionen bereitstellt.
+                ManagerX ist ein Discord-Bot, der Server-Management, Moderation, Leveling, optionale Roblox-Verifizierung und Unterhaltungsfunktionen bereitstellt.
                 Dienstanbieter ist <strong className="text-white">ManagerX Development Network</strong> (im Folgenden „ManagerX", „wir", „uns").
               </p>
               <p className="mt-4">
@@ -268,12 +268,19 @@ export const Nutzungsbedingungen = memo(function Nutzungsbedingungen() {
                   "Community-Kommunikation über den Global-Chat.",
                   "Unterhaltung durch integrierte Minispiele.",
                   "Verwaltung des eigenen Nutzerprofils über das Dashboard.",
+                  "Freiwillige Roblox-Kontoverifizierung; optional zusätzlich Gruppenprüfung und Zuweisung einer Discord-Rolle anhand des exakten Rangs.",
                 ].map((item, i) => (
                   <div key={i} className="flex gap-3 p-4 rounded-xl bg-[#111318] border border-white/5">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                     <span className="text-sm">{item}</span>
                   </div>
                 ))}
+              </div>
+              <div className="mt-6 rounded-2xl border border-primary/20 bg-primary/[0.03] p-6">
+                <h5 className="mb-2 font-bold text-white">Roblox-Verifizierung</h5>
+                <p className="text-sm text-slate-400">
+                  Die Roblox-Verifizierung wird über den einzigen Button im Discord-Panel gestartet. Ohne eine von der Server-Administration eingerichtete Gruppen-ID wird nur das Roblox-Konto verifiziert; mit eingerichteter Gruppe prüft ManagerX zusätzlich Mitgliedschaft und Rang und vergibt gegebenenfalls die für den exakten Rang hinterlegte Rolle. Eine allgemeine Verifizierungsrolle kann unabhängig von einer Gruppe vergeben werden. Der Vorgang verwendet Roblox OAuth mit den Profil-Scopes <code className="text-primary">openid</code> und <code className="text-primary">profile</code>. Verwenden Sie nur ein Roblox-Konto, das Sie selbst kontrollieren. Serveradministratoren bestimmen Gruppe, Rangzuordnungen und Rollen; eine bestimmte Rolle oder erfolgreiche Gruppenverifizierung wird daher nicht garantiert. Die Roblox-Anmeldung kann vor der Freigabe abgebrochen werden.
+                </p>
               </div>
             </Section>
 
@@ -291,6 +298,7 @@ export const Nutzungsbedingungen = memo(function Nutzungsbedingungen() {
                   "Reverse Engineering oder Dekompilierung des Bot-Codes",
                   "Raiding, Massen-Beitritt oder koordiniertes Massen-Spamming",
                   "Nutzung von Self-Bots oder unautorisierten Bot-Clients",
+                  "Verknüpfung eines Roblox-Kontos, das Sie nicht kontrollieren, oder Umgehung serverseitiger Verifizierungsregeln",
                   "Verbreitung von Hassrede, Diskriminierung oder illegalen Inhalten",
                   "Missbrauch von Moderationsfunktionen gegen unschuldige Nutzer",
                   "Impersonation (Identitätsmissbrauch) von ManagerX oder unseren Mitarbeitern",
@@ -345,11 +353,10 @@ export const Nutzungsbedingungen = memo(function Nutzungsbedingungen() {
             <Section id="third-party" title="9. Drittanbieter-Dienste" icon={ExternalLink}>
               <p>
                 ManagerX interagiert mit Drittanbietern, insbesondere der <strong className="text-white">Discord API</strong> (Discord Inc., San Francisco, USA).
-                Wir haben keinen Einfluss auf die Verfügbarkeit, Leistung oder Datenschutzpraktiken von Discord.
-                Ausfälle der Discord API können die Verfügbarkeit von ManagerX beeinträchtigen.
+                Für die optionale Roblox-Verifizierung interagiert ManagerX außerdem mit der <strong className="text-white">Roblox-Plattform</strong> (Roblox Corporation). Wir haben keinen Einfluss auf Verfügbarkeit, Leistung oder Datenschutzpraktiken dieser Anbieter; Ausfälle können die Verfügbarkeit der jeweiligen Funktionen beeinträchtigen.
               </p>
               <p className="mt-4 text-sm">
-                Für die Nutzung von Discord gelten zusätzlich die <a href="https://discord.com/terms" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-bold">Nutzungsbedingungen von Discord</a>.
+                Für die Nutzung der Plattformen gelten zusätzlich die jeweiligen Bedingungen: <a href="https://discord.com/terms" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-bold">Discord-Nutzungsbedingungen</a> und <a href="https://www.roblox.com/info/terms" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-bold">Roblox-Nutzungsbedingungen</a>. Die Roblox-Kontoverknüpfung kann über <code className="text-primary">/user data delete</code> oder beim Datenschutzkontakt gelöscht werden; eine bereits auf Discord vergebene Rolle muss gegebenenfalls durch die Serveradministration entfernt werden.
               </p>
             </Section>
 

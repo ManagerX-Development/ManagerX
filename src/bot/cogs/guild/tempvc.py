@@ -82,7 +82,7 @@ class TempChannelControlView(discord.ui.View):
             container.add_text(f"{emoji_no} Keine Berechtigung\nDu bist nicht der Besitzer dieses Channels!")
             return await interaction.response.send_message(view=container, ephemeral=True)
             
-        modal = KickUserModal(interaction.channel)
+        modal = KickUserModal(interaction.channel, self.channel_owner_id)
         await interaction.response.send_modal(modal)
 
 
@@ -191,14 +191,15 @@ class UserLimitModal(discord.ui.Modal):
 
 
 class KickUserModal(discord.ui.Modal):
-    def __init__(self, channel):
+    def __init__(self, channel, channel_owner_id: int):
         super().__init__(title="User kicken")
         self.channel = channel
+        self.channel_owner_id = channel_owner_id
         
         # Create list of current members (except bot and channel owner)
         members_list = []
         for member in channel.members:
-            if not member.bot and db.get_temp_channel_owner(channel.id) != member.id:
+            if not member.bot and self.channel_owner_id != member.id:
                 members_list.append(f"{member.display_name} ({member.id})")
         
         members_text = "\n".join(members_list[:10])  # Limit to first 10 for display
@@ -255,7 +256,7 @@ class KickUserModal(discord.ui.Modal):
             container.add_text(f"{emoji_no} Fehler\nUser ist nicht in diesem Channel!")
             return await interaction.response.send_message(view=container, ephemeral=True)
             
-        if target_user.id == db.get_temp_channel_owner(self.channel.id):
+        if target_user.id == self.channel_owner_id:
             container = Container()
             container.add_text(f"{emoji_no} Fehler\nDu kannst dich nicht selbst kicken!")
             return await interaction.response.send_message(view=container, ephemeral=True)
@@ -307,7 +308,7 @@ class TempVC(ezcord.Cog):
             return await ctx.respond(view=container, ephemeral=True)
 
         try:
-            db.set_tempvc_settings(ctx.guild.id, creator_channel.id, category.id)
+            await db.set_tempvc_settings(ctx.guild.id, creator_channel.id, category.id)
             
             container = Container()
             container.add_text(
@@ -343,7 +344,7 @@ class TempVC(ezcord.Cog):
             return await ctx.respond(view=view, ephemeral=True)
 
         try:
-            settings = db.get_tempvc_settings(ctx.guild.id)
+            settings = await db.get_tempvc_settings(ctx.guild.id)
             if not settings:
                 container = Container()
                 container.add_text(
@@ -353,7 +354,7 @@ class TempVC(ezcord.Cog):
                 view = discord.ui.View(container, timeout=None)
                 return await ctx.respond(view=view, ephemeral=True)
 
-            db.remove_tempvc_settings(ctx.guild.id)
+            await db.remove_tempvc_settings(ctx.guild.id)
 
             container = Container()
             container.add_text(
@@ -386,7 +387,7 @@ class TempVC(ezcord.Cog):
             view = discord.ui.View(container, timeout=None)
             return await ctx.respond(view=view, ephemeral=True)
 
-        settings = db.get_tempvc_settings(ctx.guild.id)
+        settings = await db.get_tempvc_settings(ctx.guild.id)
         if not settings:
             container = Container()
             container.add_text(
@@ -424,7 +425,7 @@ class TempVC(ezcord.Cog):
         container.add_separator()
         
         # UI Settings
-        ui_settings = db.get_ui_settings(ctx.guild.id)
+        ui_settings = await db.get_ui_settings(ctx.guild.id)
         if ui_settings:
             ui_enabled, ui_prefix = ui_settings
             container.add_text(
@@ -461,7 +462,7 @@ class TempVC(ezcord.Cog):
             return await ctx.respond(view=container, ephemeral=True)
 
         # Check if TempVC system exists
-        settings = db.get_tempvc_settings(ctx.guild.id)
+        settings = await db.get_tempvc_settings(ctx.guild.id)
         if not settings:
             container = Container()
             container.add_text(
@@ -484,7 +485,7 @@ class TempVC(ezcord.Cog):
             return await ctx.respond(view=container, ephemeral=True)
 
         try:
-            db.set_ui_settings(ctx.guild.id, ui_enabled, prefix)
+            await db.set_ui_settings(ctx.guild.id, ui_enabled, prefix)
             
             container = Container()
             container.add_text(f"{emoji_yes} UI-Einstellungen gespeichert")
@@ -521,7 +522,7 @@ class TempVC(ezcord.Cog):
             print(f"Error in voice state update: {e}")
 
     async def handle_creator_channel_join(self, member: discord.Member, channel: discord.VoiceChannel):
-        settings = db.get_tempvc_settings(member.guild.id)
+        settings = await db.get_tempvc_settings(member.guild.id)
         if not settings:
             return
 
@@ -552,11 +553,11 @@ class TempVC(ezcord.Cog):
                 category=category,
                 overwrites=overwrites
             )
-            db.add_temp_channel(temp_channel.id, guild.id, member.id)
+            await db.add_temp_channel(temp_channel.id, guild.id, member.id)
             await member.move_to(temp_channel)
 
             # Check if UI is enabled and send control panel
-            ui_settings = db.get_ui_settings(guild.id)
+            ui_settings = await db.get_ui_settings(guild.id)
             if ui_settings and ui_settings[0]:  # UI enabled
                 ui_enabled, ui_prefix = ui_settings
                 
@@ -593,17 +594,17 @@ class TempVC(ezcord.Cog):
         if len(channel.members) > 0:
             return
 
-        if not db.is_temp_channel(channel.id):
+        if not await db.is_temp_channel(channel.id):
             return
 
         try:
-            db.remove_temp_channel(channel.id)
+            await db.remove_temp_channel(channel.id)
             await channel.delete(reason="Temp channel cleanup - channel empty")
 
         except discord.Forbidden:
             print(f"Missing permissions to delete channel {channel.id}")
         except discord.NotFound:
-            db.remove_temp_channel(channel.id)
+            await db.remove_temp_channel(channel.id)
         except Exception as e:
             print(f"Error deleting temp channel {channel.id}: {e}")
 

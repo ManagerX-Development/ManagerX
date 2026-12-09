@@ -33,7 +33,8 @@ class BotSetup:
             intents=intents,
             language=BotConfig.bot.language,
             command_prefix=BotConfig.bot.prefix,
-            help_command=None
+            help_command=None,
+            max_messages=200,
         )
         
         # Ezcord Help Command aktivieren

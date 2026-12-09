@@ -99,7 +99,7 @@ ManagerX basiert auf einem modernen und erweiterbaren Tech-Stack:
 
 ### 📋 Voraussetzungen
 - Python 3.10 bis einschließlich 3.13
-- Node.js und npm, um das Dashboard einmalig zu bauen
+- Node.js und npm nur, wenn der vorgebaute Dashboard-Build aktualisiert werden soll
 - Ein Discord Bot Token (erhältlich im [Developer Portal](https://discord.com/developers/applications))
 - Git (für die Source-Installation)
 
@@ -114,11 +114,7 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements/req.txt
 
-# Dashboard bauen (Node.js wird nur für diesen Schritt benötigt)
-npm ci
-npm run build
-
-# API, Dashboard und Bot gemeinsam starten
+# API, Dashboard und Bot starten
 python main.py
 ```
 
@@ -133,18 +129,20 @@ python -m venv venv
 venv\Scripts\activate
 pip install -r requirements\req.txt
 
-# Dashboard bauen (Node.js wird nur für diesen Schritt benötigt)
-npm ci
-npm run build
-
-# API, Dashboard und Bot gemeinsam starten
+# API, Dashboard und Bot starten
 python main.py
 ```
 
-Der Produktions-Build liegt danach in `build/` und wird beim Start von `main.py`
-von FastAPI auf demselben Host und Port wie die API bereitgestellt. Im Build
-verwendet das Frontend standardmäßig die relative API-Adresse `/v1`; für eine
-separate API kann beim Build `VITE_API_URL` gesetzt werden.
+Der aktuelle Frontend-Build wird als `build.zip` mit ausgeliefert. `main.py`
+entpackt ihn bei Bedarf mit Pythons Standardbibliothek und stellt die Website
+danach über FastAPI bereit. Auf dem Server wird dafür **kein Node.js und kein
+npm** benötigt. Bei Änderungen am Frontend muss der Build lokal mit
+`npm run build` erzeugt und `build.zip` aktualisiert werden. Im Build verwendet
+das Frontend standardmäßig die relative API-Adresse `/v1`; für eine separate
+API kann beim Build `VITE_API_URL` gesetzt werden.
+Der Webserver bindet an den vom Hosting gesetzten Port `SERVER_PORT` oder `PORT`;
+wenn beide fehlen, wird `api.port` aus `config/config.yaml` verwendet. Bei einer
+Server-Zuweisung wie Port `24039` ist damit keine manuelle Portänderung nötig.
 
 ### Datenbank auswählen
 
@@ -162,6 +160,27 @@ database:
   sqlite:
     path: "data/sqlite/managerx.sqlite3"
 ```
+
+### Roblox-Verifizierung
+
+Die Verifizierung wird über ein Panel direkt auf dem Discord-Server gestartet,
+das Administratoren im Dashboard unter **Einstellungen → Roblox-Verifizierung**
+in einem Textkanal veröffentlichen. Das Panel hat einen Button für die
+Roblox-Verifizierung. Ohne Gruppen-ID wird nur das Roblox-Konto verifiziert;
+wenn der Server eine Roblox-Gruppen-ID einrichtet, werden Mitgliedschaft und
+Rang automatisch mitgeprüft. Optional können exakten Rängen Discord-Rollen
+zugeordnet werden. Zusätzlich kann eine allgemeine Verifizierungsrolle
+eingerichtet werden, die auch ohne Gruppe vergeben wird. Dafür benötigt der Bot
+**Rollen verwalten** und muss in der Rollenliste über allen Zielrollen stehen.
+
+Trage in `config/.env` die Roblox-OAuth-App-Werte `RBX_CLIENT_ID`,
+`RBX_SECRET` und `RBX_REDIRECT_URI` ein. Die Redirect-URI muss sowohl dort als
+auch in der Roblox-App exakt übereinstimmen, zum Beispiel
+`https://managerx-bot.de/v1/public/roblox/callback`. Aktiviere die Scopes
+`openid` und `profile`. Beide Panel-Buttons verwenden den einmaligen OAuth-
+Login. Die normale Variante verknüpft das Roblox-Konto; die optionale
+Gruppenvariante prüft zusätzlich die konfigurierte Gruppe und weist
+gegebenenfalls die Rang-Rolle zu.
 
 ### Discord-Ticket-System
 

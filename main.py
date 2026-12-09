@@ -12,9 +12,12 @@ Version: 2.1.0
 import asyncio
 import os
 from pathlib import Path
+from pathlib import PurePosixPath
 from datetime import datetime
 import subprocess
 import sys
+import stat
+import zipfile
 
 BASEDIR = Path(__file__).resolve().parent
 
@@ -87,6 +90,7 @@ def ensure_requirements() -> None:
 ensure_requirements()
 
 import discord
+from discord.ext import commands
 from colorama import Fore, Style, init as colorama_init
 from dotenv import load_dotenv
 import ezcord
@@ -120,6 +124,26 @@ from src.bot.core.utils import print_logo
 # Early config load (must happen before module-level usage)
 config_loader = ConfigLoader(BASEDIR)
 config = config_loader.load()
+
+
+def resolve_api_port() -> int:
+    """Nutzt zuerst den vom Hosting-Panel zugewiesenen Port."""
+    port_value = (
+        os.environ.get("SERVER_PORT")
+        or os.environ.get("PORT")
+        or os.environ.get("MANAGERX_API_PORT")
+        or BotConfig.api.port
+    )
+    try:
+        port = int(port_value)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"Ungültiger API-Port: {port_value!r}") from exc
+    if not 1 <= port <= 65535:
+        raise RuntimeError(f"API-Port muss zwischen 1 und 65535 liegen, erhalten: {port}")
+    return port
+
+
+API_PORT = resolve_api_port()
 
 # API Routes & Translation
 from src.api.dashboard.routes import set_bot_instance, dashboard_main_router
@@ -188,6 +212,11 @@ app.mount(
 
 class DashboardStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
+        async def html_response(file_path: str):
+            response = await super(DashboardStaticFiles, self).get_response(file_path, scope)
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+            return response
+
         accept = dict(scope.get("headers", [])).get(b"accept", b"")
         request_path = scope.get("path", "")
         is_reserved_path = (
@@ -205,7 +234,8 @@ class DashboardStaticFiles(StaticFiles):
             response = None
 
         if response is None or response.status_code == 404:
-            return await super().get_response("index.html", scope)
+            return await html_response("index.html")
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response
 
 
@@ -216,11 +246,56 @@ async def robots():
 
 
 _web_build_dir = BASEDIR / "build"
-if (_web_build_dir / "index.html").is_file():
-    app.mount("/", DashboardStaticFiles(directory=str(_web_build_dir), html=True), name="web")
-    logger.info("API", f"Dashboard-Webseite aus {_web_build_dir} wird bereitgestellt")
-else:
-    logger.warning("API", f"Web-Build nicht gefunden: {_web_build_dir}. Zuerst npm run build ausführen.")
+
+
+def ensure_web_build() -> None:
+    """Stellt den vorgebauten Dashboard-Build ohne Node.js bereit."""
+    index_file = _web_build_dir / "index.html"
+    archive_path = BASEDIR / "build.zip"
+    should_extract = not index_file.is_file()
+    if archive_path.is_file() and index_file.is_file():
+        should_extract = archive_path.stat().st_mtime > index_file.stat().st_mtime
+
+    if should_extract:
+        if not archive_path.is_file():
+            raise RuntimeError(
+                f"Dashboard-Build fehlt ({index_file}) und {archive_path} wurde nicht gefunden."
+            )
+
+        with zipfile.ZipFile(archive_path) as archive:
+            members = []
+            build_root = _web_build_dir.resolve()
+            for member in archive.infolist():
+                normalized_name = member.filename.replace("\\", "/")
+                member_path = PurePosixPath(normalized_name)
+                parts = member_path.parts
+                if (
+                    not parts
+                    or member_path.is_absolute()
+                    or parts[0] != "build"
+                    or ".." in parts
+                    or any(":" in part for part in parts)
+                ):
+                    raise RuntimeError(f"Ungültiger Dateipfad im Dashboard-Archiv: {member.filename}")
+                if stat.S_ISLNK(member.external_attr >> 16):
+                    raise RuntimeError(f"Symlinks sind im Dashboard-Archiv nicht erlaubt: {member.filename}")
+                target = BASEDIR.joinpath(*parts).resolve()
+                if not target.is_relative_to(build_root):
+                    raise RuntimeError(f"Dateipfad liegt außerhalb des Dashboard-Builds: {member.filename}")
+                member.filename = "/".join(parts) + ("/" if normalized_name.endswith("/") else "")
+                members.append(member)
+
+            archive.extractall(BASEDIR, members=members)
+        index_file.touch()
+        logger.info("API", f"Dashboard-Build aus {archive_path} bereitgestellt")
+
+    if not index_file.is_file():
+        raise RuntimeError(f"Dashboard-Build konnte nicht bereitgestellt werden: {index_file}")
+
+
+ensure_web_build()
+app.mount("/", DashboardStaticFiles(directory=str(_web_build_dir), html=True), name="web")
+logger.info("API", f"Dashboard-Webseite aus {_web_build_dir} wird bereitgestellt")
 
 
 async def start_webserver():
@@ -228,11 +303,11 @@ async def start_webserver():
     server_config = Config(
         app=app, 
         host=BotConfig.api.host, 
-        port=BotConfig.api.port, 
+        port=API_PORT,
         log_level=BotConfig.api.log_level
     )
     server = Server(server_config)
-    logger.success("API", f"FastAPI-Server läuft auf http://{BotConfig.api.host}:{BotConfig.api.port}")
+    logger.success("API", f"FastAPI-Server läuft auf http://{BotConfig.api.host}:{API_PORT}")
     await server.serve()
 
 # =============================================================================
@@ -281,10 +356,18 @@ if __name__ == '__main__':
         
         # Bot-Status
         if BotConfig.features.get('bot_status', True):
+            status_text = str(BotConfig.bot.status_text).replace("{version}", BotConfig.VERSION)
+            status_type = str(BotConfig.bot.status_type).lower()
+            activity_types = {
+                "playing": discord.ActivityType.playing,
+                "listening": discord.ActivityType.listening,
+                "watching": discord.ActivityType.watching,
+                "competing": discord.ActivityType.competing,
+            }
             await bot.change_presence(
                 activity=discord.Activity(
-                    type=discord.ActivityType.watching,
-                    name=f"ManagerX v{BotConfig.VERSION}"
+                    type=activity_types.get(status_type, discord.ActivityType.watching),
+                    name=status_text
                 )
             )
             
