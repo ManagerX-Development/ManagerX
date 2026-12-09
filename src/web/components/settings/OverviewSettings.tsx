@@ -101,15 +101,26 @@ export default function OverviewSettings({ guildId, initialStats, settings, onOp
 
     return (
         <div className="space-y-8">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                    <h1 className="text-3xl font-black tracking-tight text-white">Server-Dashboard</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">Aktivität, Module und Konfiguration an einem Ort.</p>
+            <motion.section
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="relative overflow-hidden rounded-[2rem] border border-white/[0.08] bg-[linear-gradient(135deg,rgba(220,38,38,0.16),rgba(255,255,255,0.025)_55%,rgba(255,255,255,0.01))] p-6 sm:p-8"
+            >
+                <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-primary/20 blur-[90px]" />
+                <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                        <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/[0.08] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
+                            System aktiv
+                        </div>
+                        <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">Server-Dashboard</h1>
+                        <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/45">Aktivität, Module und Konfiguration übersichtlich an einem Ort.</p>
+                    </div>
+                    <Badge variant="outline" className="w-fit rounded-full border-primary/20 bg-primary/10 px-4 py-2 text-primary">
+                        {activeModuleCount} / {moduleCatalog.length} Module aktiv
+                    </Badge>
                 </div>
-                <Badge variant="outline" className="w-fit border-primary/20 bg-primary/10 px-3 py-1 text-primary">
-                    {activeModuleCount} von {moduleCatalog.length} Modulen aktiv
-                </Badge>
-            </div>
+            </motion.section>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard

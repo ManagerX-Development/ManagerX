@@ -20,7 +20,7 @@ import {
 import { cn } from "../../lib/utils";
 
 export default function GuildSelectionPage() {
-    const { guilds, setSelectedGuildId, user } = useAuth();
+    const { guilds, setSelectedGuildId, user, logout } = useAuth();
     const [search, setSearch] = useState("");
     const [hoveredGuild, setHoveredGuild] = useState<string | null>(null);
     const navigate = useNavigate();

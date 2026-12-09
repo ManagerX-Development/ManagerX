@@ -52,60 +52,77 @@ export default function BlogPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'dev' | 'tutorial' | 'changelog'>('all');
   const [searchQuery, setSearchQuery] = useState("");
-  const [currentPost, setCurrentPost] = useState<Post | null>(null);
+  const [loadedPost, setLoadedPost] = useState<{ slug: string; post: Post | null } | null>(null);
   const [availableTags, setAvailableTags] = useState<any[]>([]);
 
   const postSlug = searchParams.get("post");
+  const listedPost = posts.find(post => post.slug === postSlug) ?? null;
+  const postRequestFinished = loadedPost?.slug === postSlug;
+  const currentPost = postSlug
+    ? postRequestFinished && loadedPost.post
+      ? loadedPost.post
+      : listedPost
+    : null;
+  const postLoading = Boolean(postSlug && !listedPost && (loading || !postRequestFinished));
+  const postLoadError = Boolean(postSlug && !loading && postRequestFinished && !loadedPost?.post && !listedPost);
 
   useEffect(() => {
-    fetchPosts();
-    fetchTags();
+    let cancelled = false;
+
+    const fetchPosts = async () => {
+      try {
+        const res = await fetch(`${API_URL}/dashboard/cms/posts`);
+        const data = await res.json();
+        if (data.success && !cancelled) setPosts(data.data);
+      } catch (err) {
+        if (!cancelled) console.error("Failed to fetch posts:", err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    const fetchTags = async () => {
+      try {
+        const res = await fetch(`${API_URL}/dashboard/cms/tags`);
+        const json = await res.json();
+        if (json.success && !cancelled) setAvailableTags(json.data);
+      } catch (err) {
+        if (!cancelled) console.error("Failed to fetch tags:", err);
+      }
+    };
+
+    void fetchPosts();
+    void fetchTags();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const fetchTags = async () => {
-    try {
-      const res = await fetch(`${API_URL}/dashboard/cms/tags`);
-      const json = await res.json();
-      if (json.success) setAvailableTags(json.data);
-    } catch (err) {
-      console.error("Failed to fetch tags");
-    }
-  };
-
   useEffect(() => {
-    if (postSlug) {
-      fetchPostBySlug(postSlug);
-    } else {
-      setCurrentPost(null);
-    }
-  }, [postSlug]);
+    if (!postSlug || loading) return;
 
-  const fetchPosts = async () => {
-    try {
-      const res = await fetch(`${API_URL}/dashboard/cms/posts`);
-      const data = await res.json();
-      if (data.success) {
-        setPosts(data.data);
+    let cancelled = false;
+    const fetchPost = async () => {
+      try {
+        const res = await fetch(`${API_URL}/dashboard/cms/posts/by-slug/${encodeURIComponent(postSlug)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data.success || !data.data) throw new Error("Beitrag konnte nicht geladen werden.");
+        if (!cancelled) {
+          setLoadedPost({ slug: postSlug, post: data.data });
+          window.scrollTo(0, 0);
+        }
+      } catch (error) {
+        console.error("Failed to fetch post by slug:", error);
+        if (!cancelled) setLoadedPost({ slug: postSlug, post: null });
       }
-    } catch (err) {
-      console.error("Failed to fetch posts:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
 
-  const fetchPostBySlug = async (slug: string) => {
-    try {
-      const res = await fetch(`${API_URL}/dashboard/cms/posts/by-slug/${slug}`);
-      const data = await res.json();
-      if (data.success) {
-        setCurrentPost(data.data);
-        window.scrollTo(0, 0);
-      }
-    } catch (err) {
-      console.error("Failed to fetch post by slug:", err);
-    }
-  };
+    void fetchPost();
+    return () => {
+      cancelled = true;
+    };
+  }, [postSlug, loading]);
 
   const filteredPosts = posts.filter(post => {
     const matchesTab = activeTab === 'all' || post.post_type === activeTab;
@@ -128,7 +145,26 @@ export default function BlogPage() {
 
       <main className="container mx-auto px-4 pt-32 pb-20">
         <AnimatePresence mode="wait">
-          {!currentPost ? (
+          {!currentPost && postSlug ? (
+            <motion.div
+              key="post-loading"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="mx-auto max-w-3xl py-24 text-center"
+            >
+              <p className="text-muted-foreground">
+                {postLoading ? "Beitrag wird geladen..." : postLoadError ? "Dieser Beitrag konnte nicht gefunden werden." : "Beitrag wird geladen..."}
+              </p>
+              {postLoadError && (
+                <button
+                  onClick={() => setSearchParams({})}
+                  className="mt-6 rounded-xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-bold text-white hover:bg-white/10"
+                >
+                  Zurück zur Übersicht
+                </button>
+              )}
+            </motion.div>
+          ) : !currentPost ? (
             <motion.div
               key="list"
               initial={{ opacity: 0, y: 20 }}

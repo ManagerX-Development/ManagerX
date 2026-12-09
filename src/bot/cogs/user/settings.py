@@ -25,7 +25,7 @@ except ImportError:
 from mxmariadb import (
     StatsDB, WarnDatabase, NotesDatabase, LevelDatabase,
     ProfileDB, SettingsDB,
-    AntiSpamDatabase, TempVCDatabase, CMSDatabase
+    AntiSpamDatabase, TempVCDatabase, CMSDatabase, RobloxVerificationDatabase
 )
 from mxmariadb import (
     GlobalChatDatabase, EconomyDatabase
@@ -117,6 +117,7 @@ class Settings(ezcord.Cog):
                 "statistics": StatsDB(),
                 "levels": LevelDatabase(),
                 "profile": ProfileDB(),
+                "roblox_verification": RobloxVerificationDatabase(),
                 "economy": EconomyDatabase(),
                 "global_chat": GlobalChatDatabase(),
                 "anti_spam": AntiSpamDatabase(),
@@ -134,6 +135,7 @@ class Settings(ezcord.Cog):
             export_data["content"]["statistics"] = await dbs["statistics"].get_user_privacy_data(uid)
             export_data["content"]["levels"] = await dbs["levels"].get_user_privacy_data(uid)
             export_data["content"]["profile"] = await dbs["profile"].get_user_privacy_data(uid)
+            export_data["content"]["roblox_verification"] = await dbs["roblox_verification"].get_user_privacy_data(uid)
             export_data["content"]["economy"] = await dbs["economy"].get_user_privacy_data(uid)
             export_data["content"]["global_chat"] = await dbs["global_chat"].get_user_privacy_data(uid)
             export_data["content"]["anti_spam"] = await dbs["anti_spam"].get_user_privacy_data(uid)
@@ -185,7 +187,8 @@ class Settings(ezcord.Cog):
                 "Möchtest du deine persönlichen Daten wirklich löschen?\n\n"
                 "**Gelöscht werden:** gespeicherte Statistiken, Levels, Profile, Einstellungen, "
                 "Globalchat-Verläufe, Anti-Spam-Einträge, Voice-Channel-Zuordnungen, "
-                "Wirtschaftsdaten, Warnungen, Notizen und an ManagerX gesendetes Feedback.\n"
+                "Wirtschaftsdaten, Warnungen, Notizen, Roblox-Kontoverknüpfungen und "
+                "ausstehende Roblox-Verifizierungen sowie an ManagerX gesendetes Feedback.\n"
                 "**Hinweis:** Bereits in Discord-Nachrichten oder Server-Logs veröffentlichte Inhalte "
                 "werden durch diesen Befehl nicht aus Discord entfernt.\n\n"
                 "Dieser Vorgang kann nicht rückgängig gemacht werden!"
@@ -236,6 +239,7 @@ class DeletionConfirmationView(discord.ui.View):
             (StatsDB(), "delete_user_data"),
             (LevelDatabase(), "delete_user_data"),
             (ProfileDB(), "delete_user_data"),
+            (RobloxVerificationDatabase(), "delete_user_data"),
             (SettingsDB(), "delete_user_data"),
             (GlobalChatDatabase(), "delete_user_data"),
             (AntiSpamDatabase(), "delete_user_data"),

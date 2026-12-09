@@ -19,5 +19,5 @@ export const LEGAL_CONFIG = {
     details: "Serverbetrieb durch ManagerX Development Network in einem Rechenzentrum in Deutschland."
   },
   version: "2.0.0",
-  lastUpdate: "29. August 2026"
+  lastUpdate: "9. Dezember 2026"
 };

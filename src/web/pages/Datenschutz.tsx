@@ -203,6 +203,7 @@ export const Datenschutz = memo(function Datenschutz() {
                   { label: "Aktivitäts- & Statistikdaten", desc: "Nachrichten-Zählungen, Zeitpunkte, Voice-Sitzungen, XP-Werte, Level und Anti-Spam-Einträge für Bot-Funktionen.", art: "Art. 6 Abs. 1 lit. b" },
                   { label: "Server-Konfigurationsdaten", desc: "Einstellungen zu Kanälen, Rollen, Willkommensnachrichten und Berechtigungen.", art: "Art. 6 Abs. 1 lit. b" },
                   { label: "Web-Dashboard-Sitzungsdaten", desc: "OAuth2-Zugriffstoken von Discord für die Authentifizierung im Dashboard (Sitzungsdauer begrenzt).", art: "Art. 6 Abs. 1 lit. b" },
+                  { label: "Roblox-Verifizierungsdaten", desc: "Wenn Sie die Roblox-Verifizierung über den Button im Discord-Panel starten und Roblox die Profil-Scopes openid und profile freigibt, verarbeiten wir Ihre Discord-Nutzer- und Server-ID sowie die von Roblox übermittelte Roblox-Nutzer-ID und den Profilnamen. Nur wenn die Server-Administration eine Roblox-Gruppe eingerichtet hat, fragen wir zusätzlich die Gruppenmitgliedschaft und den Rang ab; Gruppen-ID, Verifizierungsrolle und Rang-zu-Rolle-Zuordnungen werden als Serverkonfiguration gespeichert. Roblox-Passwörter und OAuth-Zugriffstoken werden von ManagerX nicht dauerhaft gespeichert.", art: "Art. 6 Abs. 1 lit. b" },
                 ].map((item, i) => (
                   <div key={i} className="flex items-start gap-4 p-5 rounded-2xl bg-[#111318] border border-white/5 group hover:border-primary/20 transition-all">
                     <div className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0 border border-primary/10">
@@ -228,6 +229,7 @@ export const Datenschutz = memo(function Datenschutz() {
                   "Berechnung und Anzeige von XP-Fortschritten, Level-Aufstiegen und automatisierter Rollenzuweisung.",
                   "Sicherstellung der Netzwerksicherheit durch Erfassung und Verwaltung von Moderationsdaten.",
                   "Authentifizierung von Serveradministratoren im Web-Dashboard via Discord OAuth2.",
+                  "Freiwillige Roblox-Kontoverifizierung über das Discord-Panel und Zuordnung zum Discord-Konto; optional zusätzlich Prüfung einer konfigurierten Gruppenmitgliedschaft und des exakten Rangs sowie Vergabe der dafür konfigurierten Discord-Rolle.",
                   "Analyse von Systemfehlern und Bot-Performance zur Qualitätsverbesserung.",
                   "Bereitstellung serverübergreifender Statistiken und des globalen Leaderboards.",
                 ].map((item, i) => (
@@ -265,6 +267,8 @@ export const Datenschutz = memo(function Datenschutz() {
                   { title: "Globalchat-Verläufe und Feedback", time: "30 Tage / bis Löschung", info: "Globalchat-Verläufe werden nach 30 Tagen bereinigt. An ManagerX gesendetes Feedback bleibt bis zur Löschung durch die betroffene Person oder den Betreiber gespeichert." },
                   { title: "Moderationsdaten", time: "30 / 180 Tage", info: "Notizen werden nach 30 Tagen und Warnungen nach 180 Tagen bereinigt. Eine Löschanfrage kann diese Daten auch früher entfernen." },
                   { title: "Profil-, Level- und Wirtschaftsdaten", time: "Bis Löschung", info: "Diese Daten bleiben für die jeweiligen Bot-Funktionen gespeichert, bis sie gelöscht werden oder für den Zweck nicht mehr benötigt werden." },
+                  { title: "Roblox-Kontoverknüpfungen", time: "Bis Löschung", info: "Discord- und Roblox-Konto sowie Profilname bleiben gespeichert; ein Gruppenrang wird nur bei der zusätzlichen Gruppenprüfung gespeichert. Die Daten bleiben erhalten, bis Sie /user data delete verwenden oder die Löschung beim Datenschutzkontakt beantragen. Das Entfernen der Gruppen- oder Rangkonfiguration durch einen Serveradministrator löscht die Kontoverknüpfung nicht automatisch." },
+                  { title: "Roblox-OAuth-Vorgangsdaten", time: "Maximal 10 Minuten nutzbar", info: "Der kurzlebige OAuth-Status und PKCE-Prüfwert werden für den Login-Vorgang gespeichert. Nach Ablauf oder Verwendung sind sie nicht mehr nutzbar; abgelaufene Einträge werden bei einer späteren Bereinigung entfernt. OAuth-Zugriffstoken werden nicht dauerhaft gespeichert." },
                   { title: "Datenlöschung", time: "Auf Anfrage", info: "Der Befehl /user data delete löscht die dem Discord-Konto zugeordneten Daten aus den ManagerX-Datenbanken. Bei einem Fehler wird die Anfrage nicht als erfolgreich bestätigt." },
                 ].map((t, i) => (
                   <div key={i} className="relative">
@@ -322,13 +326,20 @@ export const Datenschutz = memo(function Datenschutz() {
             </Section>
 
             <Section id="third-party" title="9. Drittdienste & Datenweitergabe" icon={Globe}>
-              <p>Eine Weitergabe Ihrer Daten an Dritte erfolgt <strong className="text-white">nicht</strong>, außer in folgenden Ausnahmefällen:</p>
+              <p>Wir übermitteln Daten an Dritte, soweit dies zur Bereitstellung von ManagerX-Funktionen erforderlich ist oder eine gesetzliche Verpflichtung besteht. Diese Anbieter verarbeiten Daten auch nach ihren eigenen Datenschutzbestimmungen:</p>
               <div className="mt-6 space-y-4">
                 <div className="p-5 rounded-2xl bg-[#111318] border border-white/5">
                   <h5 className="text-white font-bold text-sm mb-2">Discord API (Discord Inc., San Francisco, USA)</h5>
                   <p className="text-xs text-slate-500 leading-relaxed">
                     Zur Kernfunktion interagiert ManagerX mit der Discord API. Discord Inc. verarbeitet dabei Daten gemäß ihrer eigenen Datenschutzrichtlinie (<a href="https://discord.com/privacy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">discord.com/privacy</a>).
                     Bitte prüfen Sie die aktuellen Angaben von Discord zu internationalen Datenübermittlungen und den dafür verwendeten Garantien direkt in deren Datenschutzhinweisen.
+                  </p>
+                </div>
+                <div className="p-5 rounded-2xl bg-[#111318] border border-white/5">
+                  <h5 className="text-white font-bold text-sm mb-2">Roblox Corporation</h5>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Wenn Sie die Roblox-Verifizierung über einen Button im Discord-Panel starten, werden Sie zur Roblox-OAuth-Anmeldung weitergeleitet. Roblox übermittelt ManagerX nach Ihrer Freigabe Ihre Roblox-Konto-ID und Profilinformationen. Nur bei der zusätzlichen Gruppenprüfung fragt ManagerX die öffentliche Gruppenmitgliedschaft und den Rang des Roblox-Kontos ab, um gegebenenfalls die konfigurierte Rolle zu bestimmen. ManagerX sendet Roblox weder Ihr Passwort noch speichert es Ihr OAuth-Zugriffstoken dauerhaft. Für die Verarbeitung durch Roblox gelten deren{" "}
+                    <a href="https://www.roblox.com/info/privacy" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Datenschutzhinweise</a>.
                   </p>
                 </div>
                 <div className="p-5 rounded-2xl bg-[#111318] border border-white/5">
@@ -395,6 +406,8 @@ export const Datenschutz = memo(function Datenschutz() {
               <ul className="mt-4 space-y-2 text-sm">
                 {[
                   "Automatische Rollenzuweisung bei Erreichen bestimmter Level-Schwellen.",
+                  "Vergabe oder Aktualisierung einer Discord-Rolle nach erfolgreicher Roblox-Gruppenprüfung und Abgleich des konfigurierten Rangs.",
+                  "Entfernung zuvor von ManagerX vergebener Roblox-Rangrollen, wenn ein Konto nur noch ohne Gruppenprüfung verifiziert wird.",
                   "Automatisches Löschen von Nachrichten, die Spam-Kriterien erfüllen.",
                   "Automatische Zeitstrafen bei Überschreiten von Verwarnungs-Schwellen.",
                 ].map((item, i) => (
@@ -432,12 +445,12 @@ export const Datenschutz = memo(function Datenschutz() {
                 <div className="p-6 rounded-2xl bg-[#111318] border border-primary/20">
                   <p className="text-white font-bold text-sm mb-3">📥 Daten exportieren (Art. 15 & 20 DSGVO)</p>
                   <div className="font-mono text-primary text-lg mb-2">/user data get</div>
-                  <p className="text-xs text-slate-500 italic">Erstellt einen komprimierten JSON-Export der vom Bot erfassten und Ihrer Discord-ID zugeordneten Daten. Daten, die Discord oder Serveradministratoren unabhängig speichern, sind nicht enthalten.</p>
+                  <p className="text-xs text-slate-500 italic">Erstellt einen komprimierten JSON-Export der vom Bot erfassten und Ihrer Discord-ID zugeordneten Daten, einschließlich gespeicherter Roblox-Kontoverknüpfungen und bestätigter Ränge. Daten, die Discord, Roblox oder Serveradministratoren unabhängig speichern, sind nicht enthalten.</p>
                 </div>
                 <div className="p-6 rounded-2xl bg-[#111318] border border-red-500/20">
                   <p className="text-white font-bold text-sm mb-3">🗑️ Alle Daten löschen (Art. 17 DSGVO)</p>
                   <div className="font-mono text-red-400 text-lg mb-2">/user data delete</div>
-                  <p className="text-xs text-slate-500 italic">Löscht die vom Bot erfassten und Ihrer Discord-ID zugeordneten Daten aus den ManagerX-Datenbanken. Inhalte, die bereits in Discord-Kanälen oder Server-Logs veröffentlicht wurden, müssen dort separat entfernt werden.</p>
+                  <p className="text-xs text-slate-500 italic">Löscht die vom Bot erfassten und Ihrer Discord-ID zugeordneten Daten aus den ManagerX-Datenbanken, einschließlich gespeicherter Roblox-Kontoverknüpfungen und noch offener Verifizierungsvorgänge. Bereits auf Discord vergebene Rollen sowie in Discord-Kanälen oder Server-Logs veröffentlichte Inhalte werden dadurch nicht entfernt; wenden Sie sich dafür an die jeweilige Serveradministration. Daten bei Roblox werden ebenfalls nicht gelöscht.</p>
                 </div>
               </div>
               <p className="mt-4 text-sm text-slate-500">

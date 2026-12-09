@@ -7,6 +7,7 @@ from .cms import router as cms_router
 from .guild_routes import router as guild_router
 from .backup_routes import router as backup_router
 from .ticket_routes import router as ticket_router
+from .roblox_routes import router as roblox_router
 
 # Global Bot-Referenz (wird später in main.py gesetzt)
 bot_instance = None
@@ -30,3 +31,4 @@ dashboard_main_router.include_router(cms_router)
 dashboard_main_router.include_router(guild_router)
 dashboard_main_router.include_router(backup_router)
 dashboard_main_router.include_router(ticket_router)
+dashboard_main_router.include_router(roblox_router)

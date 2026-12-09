@@ -24,4 +24,9 @@ from .management_db import ManagementDatabase
 from .cms_db import CMSDatabase
 from .blacklist_db import BlacklistDatabase
 from .ticket_db import TicketDatabase
+from .roblox_db import (
+    ACCOUNT_ONLY_RANK,
+    RobloxAccountAlreadyLinkedError,
+    RobloxVerificationDatabase,
+)
 from mx_handler import TranslationHandler

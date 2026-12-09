@@ -122,6 +122,18 @@ class StatsDB(MariaConnector):
                         await cur.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS guild_id BIGINT NOT NULL AFTER user_id")
                         await cur.execute("CREATE INDEX IF NOT EXISTS idx_guild_ts ON messages (guild_id, timestamp)")
                     except: pass
+
+                    if MariaConnector._backend == "sqlite":
+                        await cur.execute("PRAGMA table_info(daily_stats)")
+                        columns = {column[1] for column in await cur.fetchall()}
+                    else:
+                        await cur.execute("SHOW COLUMNS FROM daily_stats")
+                        columns = {column[0] for column in await cur.fetchall()}
+                    if "messages_count" not in columns:
+                        await cur.execute(
+                            "ALTER TABLE daily_stats "
+                            "ADD COLUMN messages_count BIGINT NOT NULL DEFAULT 0"
+                        )
                 await conn.commit()
             logger.info("StatsDB: Tabellen initialisiert.")
         except Exception as e:

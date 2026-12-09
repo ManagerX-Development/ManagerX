@@ -24,7 +24,8 @@ import {
     Home,
     Search,
     Archive,
-    Ticket
+    Ticket,
+    BadgeCheck
 } from "lucide-react";
 import { useAuth } from "../../components/core/AuthProvider";
 import { Button } from "../../components/ui/button";
@@ -48,6 +49,7 @@ const NewsSyncSettings = lazy(() => import("../../components/settings/NewsSyncSe
 const ApplicationSettings = lazy(() => import("../../components/settings/ApplicationSettings"));
 const BackupSettings = lazy(() => import("../../components/settings/BackupSettings"));
 const TicketSettings = lazy(() => import("../../components/settings/TicketSettings"));
+const RobloxVerificationSettings = lazy(() => import("../../components/settings/RobloxVerificationSettings"));
 
 import { API_URL } from "../../lib/api";
 import { toast, Toaster } from "sonner";
@@ -106,6 +108,7 @@ const navSections = [
             { value: "applications", icon: ClipboardList, label: "Bewerbungen", badge: null },
             { value: "backups", icon: Archive, label: "Server-Backups", badge: null },
             { value: "tickets", icon: Ticket, label: "Ticket-System", badge: null },
+            { value: "roblox", icon: BadgeCheck, label: "Roblox-Verifizierung", badge: null },
         ]
     }
 ];
@@ -265,7 +268,7 @@ export default function SettingsPage() {
                 <motion.aside
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
-                    className="hidden lg:flex flex-col w-72 shrink-0 border-r border-white/[0.06] bg-white/[0.015] backdrop-blur-xl"
+                    className="hidden lg:flex flex-col w-72 shrink-0 border-r border-white/[0.06] bg-[#08090d]/95 backdrop-blur-2xl"
                 >
                     {/* Brand */}
                     <div className="p-6 border-b border-white/[0.06]">
@@ -485,6 +488,14 @@ export default function SettingsPage() {
                                             categories={guildData.categories}
                                             roles={guildData.roles}
                                             channels={channelDataGuildId === guildId ? guildData.channels : []}
+                                        />
+                                    ) : <NoGuildPlaceholder />)}
+                                    {activeTab === "roblox" && (guildId ? (
+                                        <RobloxVerificationSettings
+                                            guildId={guildId}
+                                            roles={guildData.roles}
+                                            channels={channelDataGuildId === guildId ? guildData.channels : []}
+                                            token={token}
                                         />
                                     ) : <NoGuildPlaceholder />)}
                                 </Suspense>
