@@ -204,3 +204,85 @@ async def get_performance_history(days: int = 7, user: dict = Depends(get_curren
     await db.ensure_connection()
     data = await db.get_historical_stats(days=days)
     return {"success": True, "data": data}
+
+
+def _require_bot_admin(user: dict):
+    is_bot_admin = user.get("id") == "cms_admin"
+    if not is_bot_admin:
+        try:
+            owners = getattr(BotConfig.security, "bot_owners", [])
+            if int(user.get("id", 0)) in owners:
+                is_bot_admin = True
+        except Exception:
+            pass
+    if not is_bot_admin:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+
+@router.get("/web-profiles")
+async def admin_list_web_profiles(user: dict = Depends(get_current_user)):
+    """Admin: list all web profiles and server cards for badge & verification management."""
+    _require_bot_admin(user)
+    from mxmariadb import WebProfileDB
+    db = WebProfileDB()
+    profiles = await db.list_all_profiles(limit=200)
+    servers = await db.list_all_servers(limit=200)
+    return {"success": True, "profiles": profiles, "servers": servers}
+
+
+@router.post("/web-profiles/badges")
+async def admin_set_profile_badges(payload: dict, user: dict = Depends(get_current_user)):
+    """Admin: grant or update privileged badges on a user's web profile."""
+    _require_bot_admin(user)
+    from mxmariadb import WebProfileDB
+    from src.api.web_profile_catalog import PRIVILEGED_PROFILE_BADGES
+
+    handle = (payload.get("handle") or "").strip()
+    user_id = str(payload.get("user_id") or "").strip()
+    raw_badges = payload.get("badges") or []
+    badges = [
+        str(b).strip().lower()
+        for b in raw_badges
+        if str(b).strip().lower() in PRIVILEGED_PROFILE_BADGES
+    ]
+
+    db = WebProfileDB()
+    target_uid = user_id
+    if handle and not target_uid:
+        profile = await db.get_profile_by_handle(handle)
+        if not profile:
+            raise HTTPException(status_code=404, detail="Profil nicht gefunden.")
+        target_uid = profile["user_id"]
+
+    if not target_uid:
+        raise HTTPException(status_code=400, detail="user_id oder handle erforderlich.")
+
+    updated = await db.set_granted_badges(target_uid, badges)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Profil nicht gefunden.")
+    return {"success": True, "user_id": target_uid, "granted_badges": badges}
+
+
+@router.post("/web-servers/badges")
+async def admin_set_server_badges(payload: dict, user: dict = Depends(get_current_user)):
+    """Admin: grant or update privileged badges on a web server card."""
+    _require_bot_admin(user)
+    from mxmariadb import WebProfileDB
+    from src.api.web_profile_catalog import PRIVILEGED_SERVER_BADGES
+
+    slug = (payload.get("slug") or "").strip()
+    raw_badges = payload.get("badges") or []
+    badges = [
+        str(b).strip().lower()
+        for b in raw_badges
+        if str(b).strip().lower() in PRIVILEGED_SERVER_BADGES
+    ]
+
+    if not slug:
+        raise HTTPException(status_code=400, detail="slug erforderlich.")
+
+    db = WebProfileDB()
+    updated = await db.set_server_granted_badges(slug, badges)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Server-Karte nicht gefunden.")
+    return {"success": True, "slug": slug, "granted_badges": badges}

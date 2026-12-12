@@ -3,12 +3,14 @@ import discord
 from typing import List, Optional
 from src.api.dashboard.dependencies import get_bot
 from .roblox import router as roblox_router
+from .profiles import router as profiles_router
 
 router = APIRouter(
     prefix="/public",
     tags=["public"]
 )
 router.include_router(roblox_router)
+router.include_router(profiles_router)
 
 @router.get("/stats")
 async def get_stats(bot = Depends(get_bot)):

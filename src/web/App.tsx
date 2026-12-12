@@ -27,6 +27,10 @@ const AuthCallback = lazy(() => import("./pages/AuthCallback"));
 const BlogPage = lazy(() => import("./pages/BlogPage"));
 const CMSPage = lazy(() => import("./dashboard/cms/CMSPage"));
 const AdminPage = lazy(() => import("./dashboard/admin/AdminPage"));
+const PublicProfilePage = lazy(() => import("./pages/PublicProfilePage"));
+const PublicServerPage = lazy(() => import("./pages/PublicServerPage"));
+const ProfilesDiscoverPage = lazy(() => import("./pages/ProfilesDiscoverPage"));
+const WebProfileStudioPage = lazy(() => import("./dashboard/settings/WebProfileStudioPage"));
 
 // QueryClient with sane defaults — avoids hammering the API on every mount
 const queryClient = new QueryClient({
@@ -91,6 +95,9 @@ const AppRoutes = () => (
         <Route path="/leaderboard" element={<LeaderboardPage />} />
         <Route path="/blog" element={<BlogPage />} />
         <Route path="/tutorials" element={<BlogPage />} />
+        <Route path="/profiles" element={<ProfilesDiscoverPage />} />
+        <Route path="/u/:handle" element={<PublicProfilePage />} />
+        <Route path="/s/:slug" element={<PublicServerPage />} />
 
         {/* ── Legal ── */}
         <Route path="/legal/privacy" element={<Datenschutz />} />
@@ -109,6 +116,7 @@ const AppRoutes = () => (
         <Route path="/dash/settings" element={<SettingsPage />} />
         <Route path="/dash/setup" element={<SetupWizard />} />
         <Route path="/dash/user/settings" element={<UserSettingsPage />} />
+        <Route path="/dash/profile" element={<WebProfileStudioPage />} />
         <Route path="/dash/admin" element={<AdminPage />} />
         <Route path="/dash/admin/cms" element={<CMSPage />} />
 

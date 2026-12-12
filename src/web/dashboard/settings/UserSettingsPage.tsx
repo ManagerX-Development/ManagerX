@@ -190,9 +190,17 @@ export default function UserSettingsPage() {
                                         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground opacity-40">Discord ID: {user?.id}</p>
                                     </div>
                                 </div>
-                                <div className="hidden md:block">
-                                    <div className="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                                        ManagerX Account Verified
+                                <div className="flex items-center gap-3">
+                                    <Link to="/dash/profile">
+                                        <Button className="rounded-xl gap-2 bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 font-bold text-xs">
+                                            <Sparkles className="w-4 h-4" />
+                                            <span>Web-Profil &amp; Badges Studio</span>
+                                        </Button>
+                                    </Link>
+                                    <div className="hidden md:block">
+                                        <div className="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                                            ManagerX Account Verified
+                                        </div>
                                     </div>
                                 </div>
                             </CardContent>

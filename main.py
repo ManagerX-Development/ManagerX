@@ -209,6 +209,14 @@ app.mount(
     name="ticket_uploads",
 )
 
+_webprofile_uploads_dir = BASEDIR / "public" / "uploads" / "webprofiles"
+_webprofile_uploads_dir.mkdir(parents=True, exist_ok=True)
+app.mount(
+    "/uploads/webprofiles",
+    StaticFiles(directory=str(_webprofile_uploads_dir)),
+    name="webprofile_uploads",
+)
+
 
 class DashboardStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
