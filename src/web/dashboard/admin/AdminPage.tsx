@@ -16,7 +16,8 @@ import {
   Bot,
   Cpu,
   TrendingUp,
-  Globe
+  Globe,
+  Sparkles
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../components/core/AuthProvider";
@@ -25,6 +26,7 @@ import { cn } from "../../lib/utils";
 import AdminBlacklist from "./AdminBlacklist";
 import AdminAnalytics from "./AdminAnalytics";
 import AdminGlobalChat from "./AdminGlobalChat";
+import AdminWebProfiles from "./AdminWebProfiles";
 
 const AdminPage = () => {
   const { user, loading, token } = useAuth();
@@ -40,6 +42,7 @@ const AdminPage = () => {
   const [showBlacklist, setShowBlacklist] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [showGlobalChat, setShowGlobalChat] = useState(false);
+  const [showWebProfiles, setShowWebProfiles] = useState(false);
   const [activeModule, setActiveModule] = useState<string | null>(null);
 
   useEffect(() => {
@@ -108,6 +111,15 @@ const AdminPage = () => {
       gradient: "from-emerald-600 to-green-500",
       glow: "rgba(16,185,129,0.3)",
       badge: "Network"
+    },
+    {
+      title: "Web-Profile & Badges",
+      desc: "Team-, Partner-, Founder- und Verified-Badges für Web-Profile & Server-Karten vergeben.",
+      icon: Sparkles,
+      action: () => setShowWebProfiles(true),
+      gradient: "from-pink-600 to-rose-500",
+      glow: "rgba(236,72,153,0.3)",
+      badge: "Web"
     }
   ];
 
@@ -336,6 +348,7 @@ const AdminPage = () => {
       {showBlacklist && <AdminBlacklist onClose={() => setShowBlacklist(false)} />}
       {showAnalytics && <AdminAnalytics onClose={() => setShowAnalytics(false)} />}
       {showGlobalChat && <AdminGlobalChat onClose={() => setShowGlobalChat(false)} />}
+      {showWebProfiles && <AdminWebProfiles onClose={() => setShowWebProfiles(false)} />}
     </div>
   );
 };

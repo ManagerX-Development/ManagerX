@@ -5,7 +5,7 @@
 bot:
   enabled: true
   name: "ManagerX"
-  version: "2.0.0"
+  version: "2.3.0"
   language: "de"
   prefix: "!mx "
   maintenance_mode: false

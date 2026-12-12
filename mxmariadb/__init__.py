@@ -19,6 +19,7 @@ from .vc_db import TempVCDatabase
 from .warn_db import WarnDatabase
 from .welcome_db import WelcomeDatabase
 from .profile_db import ProfileDB
+from .web_profile_db import WebProfileDB
 from .economy_db import EconomyDatabase
 from .management_db import ManagementDatabase
 from .cms_db import CMSDatabase

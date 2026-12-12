@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Link, useLocation } from "react-router-dom";
 import {
   Shield, Menu, X, Sparkles, Puzzle, Activity, Terminal,
-  Newspaper, Users, Milestone, ChevronDown, LayoutDashboard, User, Trophy // Added Trophy
+  Newspaper, Users, Milestone, ChevronDown, LayoutDashboard, User, Trophy, IdCard
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../core/AuthProvider";
@@ -17,6 +17,7 @@ const mainLinks = [
 const dropdownLinks = [
   { label: "Features", href: "/#features", icon: Sparkles },
   { label: "Plugins", href: "/plugins", icon: Puzzle },
+  { label: "Profile & Badges", href: "/profiles", icon: IdCard },
   { label: "Status", href: "/status", icon: Activity },
   { label: "Roadmap", href: "/roadmap", icon: Milestone },
   { label: "Team", href: "/team", icon: Users },
@@ -165,8 +166,16 @@ export function Navbar() {
               {isAuthenticated ? (
                 <div className="flex items-center gap-2">
                   <Link
+                    to="/dash/profile"
+                    className="p-2 rounded-lg bg-white/5 border border-white/10 hover:border-primary/50 transition-all text-muted-foreground hover:text-white group"
+                    title="Web-Profil & Badges"
+                  >
+                    <IdCard className="w-4 h-4" />
+                  </Link>
+                  <Link
                     to="/dash/user/settings"
                     className="p-2 rounded-lg bg-white/5 border border-white/10 hover:border-primary/50 transition-all text-muted-foreground hover:text-white group"
+                    title="Profil-Einstellungen"
                   >
                     <User className="w-4 h-4" />
                   </Link>
@@ -253,6 +262,14 @@ export function Navbar() {
               <hr className="border-white/5 my-2" />
               {isAuthenticated ? (
                 <>
+                  <Link
+                    to="/dash/profile"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="inline-flex items-center justify-center gap-3 bg-white/5 border border-white/10 text-white p-5 rounded-2xl text-center font-bold tracking-tight"
+                  >
+                    <IdCard className="w-5 h-5 text-primary" />
+                    Web-Profil &amp; Badges
+                  </Link>
                   <Link
                     to="/dash/user/settings"
                     onClick={() => setIsMobileMenuOpen(false)}
