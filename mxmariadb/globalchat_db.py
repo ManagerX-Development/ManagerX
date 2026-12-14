@@ -66,6 +66,18 @@ class GlobalChatDatabase(MariaConnector):
                         )
                     """)
 
+                    # Separate channel registry for private network chats. It does
+                    # not change the existing globalchat_channels registry.
+                    await cur.execute("""
+                        CREATE TABLE IF NOT EXISTS networkchat_channels (
+                            guild_id BIGINT PRIMARY KEY,
+                            channel_id BIGINT NOT NULL,
+                            network_key_hash CHAR(64) NOT NULL,
+                            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                            INDEX idx_networkchat_key (network_key_hash)
+                        )
+                    """)
+
                     # Message Log Table
                     await cur.execute("""
                         CREATE TABLE IF NOT EXISTS message_log (
@@ -171,6 +183,69 @@ class GlobalChatDatabase(MariaConnector):
         except Exception as e:
             logger.error(f"Error retrieving channel for guild {guild_id}: {e}")
             return None
+
+    async def set_networkchat_channel(self, guild_id: int, channel_id: int, network_key_hash: str) -> bool:
+        try:
+            await self._ensure_pool()
+            async with self.pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("""
+                        INSERT INTO networkchat_channels (guild_id, channel_id, network_key_hash)
+                        VALUES (%s, %s, %s)
+                        ON DUPLICATE KEY UPDATE channel_id = VALUES(channel_id), network_key_hash = VALUES(network_key_hash)
+                    """, (guild_id, channel_id, network_key_hash))
+                await conn.commit()
+            return True
+        except Exception as e:
+            logger.error("Error setting NetworkChat channel: %s", e)
+            return False
+
+    async def get_networkchat_channel(self, guild_id: int) -> Optional[int]:
+        try:
+            await self._ensure_pool()
+            async with self.pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("SELECT channel_id FROM networkchat_channels WHERE guild_id = %s", (guild_id,))
+                    row = await cur.fetchone()
+                    return row[0] if row else None
+        except Exception as e:
+            logger.error("Error retrieving NetworkChat channel: %s", e)
+            return None
+
+    async def get_networkchat_key_hash(self, guild_id: int) -> Optional[str]:
+        try:
+            await self._ensure_pool()
+            async with self.pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("SELECT network_key_hash FROM networkchat_channels WHERE guild_id = %s", (guild_id,))
+                    row = await cur.fetchone()
+                    return row[0] if row else None
+        except Exception as e:
+            logger.error("Error retrieving NetworkChat key: %s", e)
+            return None
+
+    async def get_networkchat_channels(self, network_key_hash: str) -> List[int]:
+        try:
+            await self._ensure_pool()
+            async with self.pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("SELECT channel_id FROM networkchat_channels WHERE network_key_hash = %s", (network_key_hash,))
+                    return [row[0] for row in await cur.fetchall()]
+        except Exception as e:
+            logger.error("Error retrieving NetworkChat destinations: %s", e)
+            return []
+
+    async def remove_networkchat_channel(self, guild_id: int) -> bool:
+        try:
+            await self._ensure_pool()
+            async with self.pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("DELETE FROM networkchat_channels WHERE guild_id = %s", (guild_id,))
+                await conn.commit()
+            return True
+        except Exception as e:
+            logger.error("Error removing NetworkChat channel: %s", e)
+            return False
 
     async def remove_globalchat_channel(self, guild_id: int) -> bool:
         try:

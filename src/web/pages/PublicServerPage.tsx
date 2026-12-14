@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowLeft, Share2, Sparkles, ShieldAlert, Volume2, VolumeX } from "lucide-react";
@@ -10,48 +10,76 @@ import { ProfileBackground } from "../components/webprofile/ProfileBackground";
 import { ServerProfileCard } from "../components/webprofile/ProfileCards";
 import { WebServerCardData } from "../components/webprofile/webProfileCatalog";
 
+type Owner = {
+  handle: string;
+  display_name: string;
+  avatar_url?: string;
+  is_verified?: boolean;
+};
+
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+
+/** Akzentfarbe für Icons auf dunklem Grund: sehr dunkle Töne werden aufgehellt. */
+function accentForDark(hex?: string) {
+  if (!hex || !HEX_RE.test(hex)) return "#a78bfa";
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (lum >= 0.3) return hex;
+  const mix = (v: number) => Math.round(v + (255 - v) * 0.55).toString(16).padStart(2, "0");
+  return `#${mix(r)}${mix(g)}${mix(b)}`;
+}
+
+const pill =
+  "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-black/35 hover:bg-black/55 border border-white/10 backdrop-blur-md text-xs font-semibold text-white/80 hover:text-white transition-colors";
+
 export default function PublicServerPage() {
   const { slug } = useParams<{ slug: string }>();
   const { isAuthenticated } = useAuth();
   const [server, setServer] = useState<WebServerCardData | null>(null);
-  const [owner, setOwner] = useState<{ handle: string; display_name: string; avatar_url?: string; is_verified?: boolean } | null>(null);
+  const [owner, setOwner] = useState<Owner | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [videoMuted, setVideoMuted] = useState(true);
 
+  // Verhindert den doppelten Abruf (React StrictMode im Dev-Modus ruft Effects
+  // zweimal auf). Das Backend zählt pro Abruf einen Aufruf, daher darf pro
+  // Slug nur einmal geladen werden.
+  const fetchedFor = useRef<string | null>(null);
+
   useEffect(() => {
-    let active = true;
-    const loadServer = async () => {
-      if (!slug) {
-        setNotFound(true);
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      setNotFound(false);
+    if (!slug) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+    if (fetchedFor.current === slug) return;
+    fetchedFor.current = slug;
+
+    setLoading(true);
+    setNotFound(false);
+
+    (async () => {
       try {
         const res = await fetch(`${API_URL}/public/servers/${encodeURIComponent(slug)}`);
+        if (fetchedFor.current !== slug) return; // Slug hat inzwischen gewechselt
         if (!res.ok) {
-          if (active) setNotFound(true);
+          setNotFound(true);
           return;
         }
         const json = await res.json();
-        if (active && json.success && json.server) {
+        if (fetchedFor.current !== slug) return;
+        if (json.success && json.server) {
           setServer(json.server);
           setOwner(json.owner || null);
-        } else if (active) {
+        } else {
           setNotFound(true);
         }
       } catch {
-        if (active) setNotFound(true);
+        if (fetchedFor.current === slug) setNotFound(true);
       } finally {
-        if (active) setLoading(false);
+        if (fetchedFor.current === slug) setLoading(false);
       }
-    };
-    loadServer();
-    return () => {
-      active = false;
-    };
+    })();
   }, [slug]);
 
   const handleShare = async () => {
@@ -66,7 +94,11 @@ export default function PublicServerPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[#07060a] flex items-center justify-center">
-        <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+        <div
+          role="status"
+          aria-label="Lädt"
+          className="w-12 h-12 border-4 border-white/80 border-t-transparent rounded-full animate-spin motion-reduce:animate-none"
+        />
       </div>
     );
   }
@@ -84,13 +116,15 @@ export default function PublicServerPage() {
         </p>
         <Link
           to="/profiles"
-          className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-sm font-bold transition-colors"
+          className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-sm font-bold text-white transition-colors"
         >
           Zur Übersicht
         </Link>
       </div>
     );
   }
+
+  const accent = accentForDark(server.accent_color);
 
   return (
     <div className="min-h-screen relative flex flex-col justify-between overflow-x-hidden text-white">
@@ -109,10 +143,7 @@ export default function PublicServerPage() {
       />
 
       <header className="relative z-20 w-full max-w-6xl mx-auto px-4 pt-5 flex items-center justify-between gap-3">
-        <Link
-          to={owner ? `/u/${owner.handle}` : "/profiles"}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-black/35 hover:bg-black/55 border border-white/10 backdrop-blur-md text-xs font-semibold text-white/80 hover:text-white transition-all"
-        >
+        <Link to={owner ? `/u/${owner.handle}` : "/profiles"} className={pill}>
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>{owner ? `@${owner.handle}` : "Entdecken"}</span>
         </Link>
@@ -122,27 +153,29 @@ export default function PublicServerPage() {
             <button
               type="button"
               onClick={() => setVideoMuted((m) => !m)}
+              aria-pressed={!videoMuted}
               title={videoMuted ? "Video-Ton aktivieren" : "Video stummschalten"}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-black/35 hover:bg-black/55 border border-white/10 backdrop-blur-md text-xs font-semibold text-white/80 hover:text-white transition-all"
+              className={pill}
             >
-              {videoMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-primary" />}
+              {videoMuted ? (
+                <VolumeX className="w-3.5 h-3.5" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" style={{ color: accent }} />
+              )}
               <span className="hidden sm:inline">{videoMuted ? "Ton aus" : "Ton an"}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleShare}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-black/35 hover:bg-black/55 border border-white/10 backdrop-blur-md text-xs font-semibold text-white/80 hover:text-white transition-all"
-          >
+
+          <button type="button" onClick={handleShare} className={pill}>
             <Share2 className="w-3.5 h-3.5" />
             <span>Teilen</span>
           </button>
 
           <Link
             to={isAuthenticated ? "/dash/profile" : "/dash/login"}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 backdrop-blur-md text-xs font-semibold text-white transition-all"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 backdrop-blur-md text-xs font-semibold text-white transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5 text-primary" />
+            <Sparkles className="w-3.5 h-3.5" style={{ color: accent }} />
             <span>Eigene Server-Karte</span>
           </Link>
         </div>
