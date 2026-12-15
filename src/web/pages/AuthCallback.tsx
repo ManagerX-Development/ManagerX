@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useAuth } from "../components/core/AuthProvider";
@@ -10,12 +10,17 @@ export default function AuthCallback() {
     const navigate = useNavigate();
     const { login } = useAuth();
     const [error, setError] = useState<string | null>(null);
+    const started = useRef(false);
 
     useEffect(() => {
+        if (started.current) return;
+        started.current = true;
+
         const code = searchParams.get("code");
 
         if (!code) {
-            setError("Kein Autorisierungscode gefunden. Bitte versuche es erneut.");
+            const oauthError = searchParams.get("error_description") || searchParams.get("error");
+            setError(oauthError || "Kein Autorisierungscode gefunden. Bitte starte den Login erneut.");
             return;
         }
 
@@ -39,6 +44,9 @@ export default function AuthCallback() {
                 }
 
                 const data = await response.json();
+                if (!data.access_token || !data.user) {
+                    throw new Error("Discord hat die Anmeldung bestätigt, aber die Sitzung konnte nicht erstellt werden. Bitte versuche es erneut.");
+                }
 
                 // discord_token is NOT in data (httponly cookie, set by backend).
                 // Only the JWT and user object are passed here.
@@ -47,9 +55,7 @@ export default function AuthCallback() {
                 const username = data.user?.username || "User";
                 toast.success(`Willkommen zurück, ${username}!`);
 
-                setTimeout(() => {
-                    navigate("/dash/guilds");
-                }, 1000);
+                navigate("/dash/guilds", { replace: true });
             } catch (err: any) {
                 console.error("Auth Error:", err);
                 setError(err.message || "Es gab ein Problem beim Anmelden.");

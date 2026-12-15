@@ -35,38 +35,29 @@ export default function GuildSelectionPage() {
     };
 
     return (
-        <div className="min-h-screen bg-[#030305] text-white relative overflow-hidden">
+        <div className="min-h-screen bg-[#090b10] text-white relative overflow-hidden">
             {/* Ambient Background */}
             <div className="fixed inset-0 pointer-events-none">
-                <div className="absolute top-[-20%] right-[-10%] w-[700px] h-[700px] rounded-full bg-red-600/[0.07] blur-[120px]" />
-                <div className="absolute bottom-[-20%] left-[-10%] w-[600px] h-[600px] rounded-full bg-red-900/[0.05] blur-[100px]" />
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[400px] rounded-full bg-primary/[0.03] blur-[80px]" />
-                {/* Grid */}
-                <div
-                    className="absolute inset-0 opacity-[0.025]"
-                    style={{
-                        backgroundImage: `linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)`,
-                        backgroundSize: "60px 60px"
-                    }}
-                />
+                <div className="absolute -top-56 right-[-8rem] h-[34rem] w-[34rem] rounded-full bg-primary/[0.055] blur-[110px]" />
+                <div className="absolute bottom-[-22rem] left-[-10rem] h-[36rem] w-[36rem] rounded-full bg-indigo-500/[0.035] blur-[120px]" />
             </div>
 
-            <div className="relative z-10 flex flex-col items-center px-6 pt-16 pb-24 min-h-screen">
+            <div className="relative z-10 flex flex-col items-center px-5 sm:px-8 pt-8 sm:pt-10 pb-24 min-h-screen">
                 <div className="w-full max-w-6xl">
 
                     {/* Top Navigation Bar */}
                     <motion.div
                         initial={{ opacity: 0, y: -20 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="flex items-center justify-between mb-16"
+                        className="flex items-center justify-between mb-14"
                     >
                         <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-primary to-red-700 flex items-center justify-center shadow-lg shadow-primary/30">
-                                <Bot className="w-5 h-5 text-white" />
+                            <div className="w-10 h-10 rounded-[14px] bg-primary/10 border border-primary/20 flex items-center justify-center">
+                                <Bot className="w-5 h-5 text-primary" />
                             </div>
                             <div>
-                                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-primary/70">ManagerX</p>
-                                <p className="text-sm font-bold text-white/90 -mt-0.5">Control Panel</p>
+                                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/40">ManagerX</p>
+                                <p className="text-sm font-semibold text-white/90 mt-0.5">Serververwaltung</p>
                             </div>
                         </div>
 
@@ -93,15 +84,15 @@ export default function GuildSelectionPage() {
                     </motion.div>
 
                     {/* Hero Header */}
-                    <div className="text-center mb-16">
+                    <div className="text-left mb-10">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.9 }}
                             animate={{ opacity: 1, scale: 1 }}
                             transition={{ delay: 0.1 }}
-                            className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 border border-primary/20 mb-6"
+                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.045] border border-white/[0.08] mb-5"
                         >
                             <Sparkles className="w-3.5 h-3.5 text-primary" />
-                            <span className="text-[11px] font-black uppercase tracking-[0.2em] text-primary">
+                            <span className="text-[11px] font-medium text-white/65">
                                 {guilds.length} Server verfügbar
                             </span>
                         </motion.div>
@@ -110,11 +101,11 @@ export default function GuildSelectionPage() {
                             initial={{ opacity: 0, y: 20 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ delay: 0.15 }}
-                            className="text-6xl md:text-7xl font-black tracking-tighter mb-4"
+                            className="text-4xl sm:text-5xl md:text-[3.5rem] font-semibold tracking-tight mb-3"
                         >
-                            Server{" "}
-                            <span className="bg-clip-text text-transparent bg-gradient-to-r from-primary via-red-400 to-primary">
-                                Zentrale
+                            Wähle deinen{" "}
+                            <span className="text-white/55">
+                                Server
                             </span>
                         </motion.h1>
 
@@ -122,7 +113,7 @@ export default function GuildSelectionPage() {
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ delay: 0.2 }}
-                            className="text-lg text-white/40 max-w-md mx-auto font-medium"
+                            className="text-base text-white/50 max-w-xl font-normal"
                         >
                             Wähle einen Server, um die ManagerX Suite zu konfigurieren.
                         </motion.p>
@@ -133,20 +124,20 @@ export default function GuildSelectionPage() {
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.25 }}
-                        className="relative max-w-lg mx-auto mb-12 group"
+                        className="relative max-w-xl mb-8 group"
                     >
                         <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-white/30 group-focus-within:text-primary transition-colors duration-300" />
                         <input
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Server durchsuchen..."
-                            className="w-full h-14 pl-14 pr-6 bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.12] focus:border-primary/40 rounded-2xl text-white placeholder:text-white/20 outline-none transition-all duration-300 backdrop-blur-xl text-base font-medium"
+                            className="w-full h-[3.25rem] pl-12 pr-5 bg-white/[0.035] border border-white/[0.09] hover:border-white/[0.15] focus:border-primary/45 rounded-xl text-white placeholder:text-white/35 outline-none transition-colors backdrop-blur-xl text-sm"
                         />
                         <div className="absolute inset-0 rounded-2xl bg-primary/5 opacity-0 group-focus-within:opacity-100 pointer-events-none transition-opacity duration-300" />
                     </motion.div>
 
                     {/* Guild Grid */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         <AnimatePresence>
                             {filteredGuilds.map((guild, index) => (
                                 <motion.div
@@ -158,22 +149,31 @@ export default function GuildSelectionPage() {
                                     onHoverStart={() => setHoveredGuild(guild.id)}
                                     onHoverEnd={() => setHoveredGuild(null)}
                                     onClick={() => handleSelect(guild.id)}
-                                    whileHover={{ y: -6 }}
-                                    whileTap={{ scale: 0.97 }}
+                                    onKeyDown={(event) => {
+                                        if (event.key === "Enter" || event.key === " ") {
+                                            event.preventDefault();
+                                            handleSelect(guild.id);
+                                        }
+                                    }}
+                                    role="button"
+                                    tabIndex={0}
+                                    aria-label={`${guild.name} auswählen`}
+                                    whileHover={{ y: -3 }}
+                                    whileTap={{ scale: 0.99 }}
                                     className="relative cursor-pointer group"
                                 >
                                     {/* Card */}
                                     <div className={cn(
-                                        "relative p-7 rounded-3xl border overflow-hidden transition-all duration-500",
-                                        "bg-white/[0.03] border-white/[0.07]",
-                                        "hover:bg-white/[0.06] hover:border-primary/30",
-                                        "hover:shadow-[0_20px_60px_-20px_rgba(220,38,38,0.3)]"
+                                        "relative p-6 rounded-2xl border overflow-hidden transition-all duration-200",
+                                        "bg-white/[0.035] border-white/[0.08]",
+                                        "hover:bg-white/[0.055] hover:border-white/[0.16]",
+                                        "hover:shadow-[0_16px_40px_-24px_rgba(0,0,0,0.8)]"
                                     )}>
                                         {/* Hover glow */}
-                                        <div className="absolute top-0 right-0 w-40 h-40 bg-primary/10 blur-[60px] rounded-full -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+                                        <div className="absolute top-0 right-0 w-32 h-32 bg-primary/[0.07] blur-[70px] rounded-full -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
                                         
                                         {/* Animated top border */}
-                                        <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-primary/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                                        <div className="absolute top-0 left-6 right-6 h-px bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
 
                                         {/* Header row */}
                                         <div className="flex items-center justify-between mb-6">
@@ -192,8 +192,7 @@ export default function GuildSelectionPage() {
                                                     )}
                                                 </div>
                                                 {/* Online indicator */}
-                                                <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-[#030305]">
-                                                    <div className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-75" />
+                                        <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-[#090b10]">
                                                 </div>
                                             </div>
 
@@ -210,16 +209,16 @@ export default function GuildSelectionPage() {
 
                                         {/* Guild Info */}
                                         <div>
-                                            <h3 className="text-xl font-bold text-white mb-1.5 truncate group-hover:text-primary transition-colors duration-300">
+                                            <h3 className="text-lg font-semibold text-white mb-1.5 truncate group-hover:text-white transition-colors duration-200">
                                                 {guild.name}
                                             </h3>
                                             <div className="flex items-center gap-3">
-                                                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-white/30 group-hover:text-white/50 transition-colors">
+                                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-white/45 group-hover:text-white/65 transition-colors">
                                                     <Shield className="w-3 h-3 text-primary/50" />
                                                     <span>Admin Access</span>
                                                 </div>
                                                 <div className="w-1 h-1 rounded-full bg-white/15" />
-                                                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-white/30">
+                                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-white/45">
                                                     <Settings2 className="w-3 h-3" />
                                                     <span>Konfigurieren</span>
                                                 </div>

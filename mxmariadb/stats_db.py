@@ -117,23 +117,71 @@ class StatsDB(MariaConnector):
                         )
                     ''')
 
-                    # Migration: Sicherstellen, dass guild_id in messages existiert
-                    try:
-                        await cur.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS guild_id BIGINT NOT NULL AFTER user_id")
-                        await cur.execute("CREATE INDEX IF NOT EXISTS idx_guild_ts ON messages (guild_id, timestamp)")
-                    except: pass
+                    # Older databases may already have these tables without
+                    # guild-specific columns. Add them explicitly; CREATE TABLE
+                    # IF NOT EXISTS does not update an existing table.
+                    for table in ("messages", "daily_stats"):
+                        if MariaConnector._backend == "sqlite":
+                            await cur.execute(f"PRAGMA table_info({table})")
+                            columns = {column[1] for column in await cur.fetchall()}
+                        else:
+                            await cur.execute(f"SHOW COLUMNS FROM {table}")
+                            columns = {column[0] for column in await cur.fetchall()}
 
-                    if MariaConnector._backend == "sqlite":
-                        await cur.execute("PRAGMA table_info(daily_stats)")
-                        columns = {column[1] for column in await cur.fetchall()}
-                    else:
-                        await cur.execute("SHOW COLUMNS FROM daily_stats")
-                        columns = {column[0] for column in await cur.fetchall()}
-                    if "messages_count" not in columns:
-                        await cur.execute(
-                            "ALTER TABLE daily_stats "
-                            "ADD COLUMN messages_count BIGINT NOT NULL DEFAULT 0"
-                        )
+                        if table == "daily_stats" and "guild_id" not in columns:
+                            if MariaConnector._backend == "sqlite":
+                                await cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                                table_names = {row[0] for row in await cur.fetchall()}
+                            else:
+                                await cur.execute("SHOW TABLES")
+                                table_names = {row[0] for row in await cur.fetchall()}
+                            legacy_table = "daily_stats_legacy"
+                            suffix = 2
+                            while legacy_table in table_names:
+                                legacy_table = f"daily_stats_legacy_{suffix}"
+                                suffix += 1
+                            if MariaConnector._backend == "sqlite":
+                                await cur.execute(f"ALTER TABLE daily_stats RENAME TO {legacy_table}")
+                            else:
+                                await cur.execute(f"RENAME TABLE daily_stats TO {legacy_table}")
+                            await cur.execute("""
+                                CREATE TABLE daily_stats (
+                                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                                    guild_id BIGINT NOT NULL,
+                                    date DATE NOT NULL,
+                                    messages_count BIGINT DEFAULT 0,
+                                    voice_minutes DOUBLE DEFAULT 0,
+                                    UNIQUE KEY uq_guild_date (guild_id, date)
+                                )
+                            """)
+                            if "date" in columns:
+                                message_column = next(
+                                    (name for name in ("messages_count", "total_messages", "message_count", "messages") if name in columns),
+                                    None,
+                                )
+                                voice_expression = "COALESCE(voice_minutes, 0)" if "voice_minutes" in columns else "0"
+                                message_expression = f"COALESCE({message_column}, 0)" if message_column else "0"
+                                await cur.execute(
+                                    f"INSERT INTO daily_stats (guild_id, date, messages_count, voice_minutes) "
+                                    f"SELECT 0, date, SUM({message_expression}), SUM({voice_expression}) "
+                                    f"FROM {legacy_table} WHERE date IS NOT NULL GROUP BY date"
+                                )
+                            logger.warning(
+                                "Legacy daily_stats schema preserved as %s; historical aggregate rows were moved to guild_id=0 because the old schema did not identify a server.",
+                                legacy_table,
+                            )
+                            columns = {"id", "guild_id", "date", "messages_count", "voice_minutes"}
+
+                        if "guild_id" not in columns:
+                            await cur.execute(
+                                f"ALTER TABLE {table} ADD COLUMN guild_id BIGINT NOT NULL DEFAULT 0"
+                            )
+                            columns.add("guild_id")
+                        if table == "daily_stats" and "messages_count" not in columns:
+                            await cur.execute(
+                                "ALTER TABLE daily_stats "
+                                "ADD COLUMN messages_count BIGINT NOT NULL DEFAULT 0"
+                            )
                 await conn.commit()
             logger.info("StatsDB: Tabellen initialisiert.")
         except Exception as e:

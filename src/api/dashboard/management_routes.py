@@ -5,7 +5,7 @@ from datetime import datetime
 
 from .dependencies import get_current_user, get_bot
 from .schemas import AutoResponderAddRequest, ApplicationQuestionsUpdate, NewsSyncUpdate
-from .guild_routes import check_guild_perms
+from .guild_routes import check_guild_perms, fetch_supported_guild_channels
 
 router = APIRouter(
     prefix="/management",
@@ -97,7 +97,7 @@ async def update_newssync(
         raise HTTPException(status_code=422, detail="Invalid channel ID")
 
     try:
-        guild_channels = await guild.fetch_channels()
+        guild_channels = await fetch_supported_guild_channels(guild)
     except discord.HTTPException as e:
         raise HTTPException(status_code=502, detail=f"Could not verify guild channels: {e}")
     if not any(

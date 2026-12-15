@@ -856,7 +856,7 @@ class TicketSystem(ezcord.Cog):
 
         embed = discord.Embed(
             title=settings.get("panel_title") or "Support-Ticket",
-            description=settings.get("panel_description") if settings.get("panel_description") is not None else (
+            description=settings.get("panel_description") or (
                 "Wähle unten im Dropdown den passenden Bereich aus, "
                 "um ein privates Ticket zu erstellen."
             ),
@@ -915,7 +915,8 @@ class TicketSystem(ezcord.Cog):
                         ephemeral=True,
                     )
 
-                parent = guild.get_channel(int(settings["parent_category_id"]))
+                parent_id = current_category.get("discord_category_id") or settings["parent_category_id"]
+                parent = guild.get_channel(int(parent_id))
                 support_role = guild.get_role(int(settings["support_role_id"]))
                 if not isinstance(parent, discord.CategoryChannel) or support_role is None:
                     return await interaction.followup.send(
@@ -1070,6 +1071,32 @@ class TicketSystem(ezcord.Cog):
             return None
         return ticket, settings, is_staff, is_owner
 
+    async def _set_ticket_user_access(self, interaction, ticket, can_send):
+        """Setzt Schreibrechte für Ersteller und eingeladene Teilnehmer gemeinsam."""
+        user_ids = {int(ticket["owner_id"])}
+        user_ids.update(int(user_id) for user_id in await self.db.get_participants(interaction.channel.id))
+        previous_overwrites = {}
+        try:
+            for user_id in user_ids:
+                member = interaction.guild.get_member(user_id) or discord.Object(id=user_id)
+                previous_overwrites[user_id] = interaction.channel.overwrites_for(member)
+                overwrite = interaction.channel.overwrites_for(member)
+                overwrite.view_channel = True
+                overwrite.send_messages = can_send
+                await interaction.channel.set_permissions(
+                    member,
+                    overwrite=overwrite,
+                    reason=("Ticket wieder geöffnet" if can_send else "Ticket geschlossen"),
+                )
+        except Exception:
+            for user_id, overwrite in previous_overwrites.items():
+                member = interaction.guild.get_member(user_id) or discord.Object(id=user_id)
+                try:
+                    await interaction.channel.set_permissions(member, overwrite=overwrite)
+                except (discord.Forbidden, discord.HTTPException):
+                    logger.exception("Ticket-Rechte für User %s konnten nicht zurückgesetzt werden.", user_id)
+            raise
+
     async def claim_ticket(self, interaction):
         await interaction.response.defer(ephemeral=True)
         try:
@@ -1159,29 +1186,16 @@ class TicketSystem(ezcord.Cog):
             if ticket["status"] != "open":
                 return await interaction.followup.send("Dieses Ticket ist bereits geschlossen.", ephemeral=True)
 
-            target = interaction.guild.get_member(int(ticket["owner_id"])) or discord.Object(
-                id=int(ticket["owner_id"])
-            )
-            overwrite = interaction.channel.overwrites_for(target)
-            overwrite.view_channel = True
-            overwrite.send_messages = False
-            await self.db.set_ticket_status(
-                interaction.channel.id,
-                "closed",
-                interaction.user.id,
-                reason or None,
-            )
+            await self._set_ticket_user_access(interaction, ticket, can_send=False)
             try:
-                await interaction.channel.set_permissions(
-                    target,
-                    overwrite=overwrite,
-                    reason=f"Ticket geschlossen von {interaction.user}",
+                await self.db.set_ticket_status(
+                    interaction.channel.id,
+                    "closed",
+                    interaction.user.id,
+                    reason or None,
                 )
             except Exception:
-                try:
-                    await self.db.set_ticket_status(interaction.channel.id, "open")
-                except Exception:
-                    logger.exception("Ticket-Status konnte nach fehlgeschlagenem Schließen nicht zurückgesetzt werden.")
+                await self._set_ticket_user_access(interaction, ticket, can_send=True)
                 raise
 
             ticket["close_reason"] = reason or None
@@ -1245,28 +1259,11 @@ class TicketSystem(ezcord.Cog):
             if ticket["status"] != "closed":
                 return await interaction.followup.send("Dieses Ticket ist bereits offen.", ephemeral=True)
 
-            target = interaction.guild.get_member(int(ticket["owner_id"])) or discord.Object(
-                id=int(ticket["owner_id"])
-            )
-            overwrite = interaction.channel.overwrites_for(target)
-            overwrite.view_channel = True
-            overwrite.send_messages = True
-            await self.db.set_ticket_status(interaction.channel.id, "open")
+            await self._set_ticket_user_access(interaction, ticket, can_send=True)
             try:
-                await interaction.channel.set_permissions(
-                    target,
-                    overwrite=overwrite,
-                    reason=f"Ticket wieder geöffnet von {interaction.user}",
-                )
+                await self.db.set_ticket_status(interaction.channel.id, "open")
             except Exception:
-                try:
-                    await self.db.set_ticket_status(
-                        interaction.channel.id,
-                        "closed",
-                        int(ticket["closed_by"]) if ticket["closed_by"] is not None else None,
-                    )
-                except Exception:
-                    logger.exception("Ticket-Status konnte nach fehlgeschlagenem Wiederöffnen nicht zurückgesetzt werden.")
+                await self._set_ticket_user_access(interaction, ticket, can_send=False)
                 raise
             await self._send_ticket_log(
                 settings,

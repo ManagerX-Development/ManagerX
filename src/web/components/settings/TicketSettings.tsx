@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { ImagePlus, Save, Ticket, Trash2, Upload } from "lucide-react";
+import { ImagePlus, Plus, Save, Send, Ticket, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { API_URL } from "../../lib/api";
 import { Button } from "../ui/button";
@@ -24,6 +24,15 @@ type TicketSettingsData = {
     panel_description: string;
     panel_color: string;
     banner_url: string;
+};
+
+type TicketCategory = {
+    id: number;
+    name: string;
+    description: string;
+    questions: string[];
+    discord_category_id: string;
+    discord_category_name: string | null;
 };
 
 type TicketSettingsProps = {
@@ -68,26 +77,44 @@ export default function TicketSettings({
     const [loadedGuildId, setLoadedGuildId] = useState("");
     const [saving, setSaving] = useState(false);
     const [uploading, setUploading] = useState(false);
+    const [ticketCategories, setTicketCategories] = useState<TicketCategory[]>([]);
+    const [categoryDraft, setCategoryDraft] = useState<TicketCategory | null>(null);
+    const [categoryName, setCategoryName] = useState("");
+    const [categoryDescription, setCategoryDescription] = useState("");
+    const [categoryQuestions, setCategoryQuestions] = useState("");
+    const [discordCategoryId, setDiscordCategoryId] = useState("");
+    const [categorySaving, setCategorySaving] = useState(false);
+    const [panelChannelId, setPanelChannelId] = useState("");
+    const [publishingPanel, setPublishingPanel] = useState(false);
 
     useEffect(() => {
         if (!token || !guildId) return;
 
         let cancelled = false;
-        fetch(`${API_URL}/dashboard/tickets/${guildId}`, {
-            headers: { Authorization: `Bearer ${token}` },
-        })
-            .then(async response => {
-                if (!response.ok) throw new Error(await getApiError(response));
-                return response.json();
+        Promise.all([
+            fetch(`${API_URL}/dashboard/tickets/${guildId}`, {
+                headers: { Authorization: `Bearer ${token}` },
+            }),
+            fetch(`${API_URL}/dashboard/tickets/${guildId}/categories`, {
+                headers: { Authorization: `Bearer ${token}` },
+            }),
+        ])
+            .then(async ([settingsResponse, categoriesResponse]) => {
+                if (!settingsResponse.ok) throw new Error(await getApiError(settingsResponse));
+                if (!categoriesResponse.ok) throw new Error(await getApiError(categoriesResponse));
+                return Promise.all([settingsResponse.json(), categoriesResponse.json()]);
             })
-            .then(result => {
+            .then(([settingsResult, categoriesResult]) => {
                 if (!cancelled) {
-                    setSettings({ ...emptySettings, ...result.data });
+                    setSettings({ ...emptySettings, ...settingsResult.data });
+                    setPanelChannelId(settingsResult.data.panel_channel_id || "");
+                    setTicketCategories(categoriesResult.categories || []);
                 }
             })
             .catch(error => {
                 if (!cancelled) {
                     setSettings(emptySettings);
+                    setTicketCategories([]);
                     toast.error(error instanceof Error ? error.message : "Ticket-Einstellungen konnten nicht geladen werden.");
                 }
             })
@@ -109,7 +136,7 @@ export default function TicketSettings({
     const save = async () => {
         if (!token) {
             toast.error("Du bist nicht angemeldet.");
-            return;
+            return false;
         }
         setSaving(true);
         try {
@@ -125,8 +152,10 @@ export default function TicketSettings({
             const result = await response.json();
             setSettings({ ...emptySettings, ...result.data });
             toast.success("Ticket-Einstellungen gespeichert.");
+            return true;
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Ticket-Einstellungen konnten nicht gespeichert werden.");
+            return false;
         } finally {
             setSaving(false);
         }
@@ -151,6 +180,98 @@ export default function TicketSettings({
             toast.error(error instanceof Error ? error.message : "Das Banner konnte nicht hochgeladen werden.");
         } finally {
             setUploading(false);
+        }
+    };
+
+    const resetCategoryDraft = () => {
+        setCategoryDraft(null);
+        setCategoryName("");
+        setCategoryDescription("");
+        setCategoryQuestions("");
+        setDiscordCategoryId("");
+    };
+
+    const editCategory = (category: TicketCategory) => {
+        setCategoryDraft(category);
+        setCategoryName(category.name);
+        setCategoryDescription(category.description);
+        setCategoryQuestions(category.questions.join("\n"));
+        setDiscordCategoryId(category.discord_category_id);
+    };
+
+    const saveCategory = async () => {
+        if (!token) return;
+        const questions = categoryQuestions.split("\n").map(item => item.trim()).filter(Boolean);
+        if (questions.length > 5 || questions.some(item => item.length > 45)) {
+            toast.error("Es sind höchstens fünf Fragen mit je 45 Zeichen erlaubt.");
+            return;
+        }
+        setCategorySaving(true);
+        try {
+            const response = await fetch(
+                `${API_URL}/dashboard/tickets/${guildId}/categories${categoryDraft ? `/${categoryDraft.id}` : ""}`,
+                {
+                    method: categoryDraft ? "PUT" : "POST",
+                    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        name: categoryName,
+                        description: categoryDescription,
+                        questions,
+                        discord_category_id: discordCategoryId || null,
+                    }),
+                },
+            );
+            if (!response.ok) throw new Error(await getApiError(response));
+            const result = await response.json();
+            setTicketCategories(current => categoryDraft
+                ? current.map(item => item.id === result.category.id ? result.category : item)
+                : [...current, result.category]);
+            resetCategoryDraft();
+            toast.success("Ticket-Kategorie gespeichert.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Ticket-Kategorie konnte nicht gespeichert werden.");
+        } finally {
+            setCategorySaving(false);
+        }
+    };
+
+    const deleteCategory = async (category: TicketCategory) => {
+        if (!token) return;
+        try {
+            const response = await fetch(`${API_URL}/dashboard/tickets/${guildId}/categories/${category.id}`, {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            if (!response.ok) throw new Error(await getApiError(response));
+            setTicketCategories(current => current.filter(item => item.id !== category.id));
+            if (categoryDraft?.id === category.id) resetCategoryDraft();
+            toast.success("Ticket-Kategorie entfernt.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Ticket-Kategorie konnte nicht entfernt werden.");
+        }
+    };
+
+    const publishPanel = async () => {
+        if (!token || !panelChannelId) {
+            toast.error("Wähle zuerst einen Kanal für das Ticket-Panel aus.");
+            return;
+        }
+        setPublishingPanel(true);
+        try {
+            if (!await save()) return;
+            const response = await fetch(`${API_URL}/dashboard/tickets/${guildId}/panel`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ channel_id: panelChannelId }),
+            });
+            if (!response.ok) throw new Error(await getApiError(response));
+            const result = await response.json();
+            setPanelChannelId(result.channel_id);
+            toast.success("Ticket-Panel wurde in Discord veröffentlicht.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Ticket-Panel konnte nicht veröffentlicht werden.");
+        } finally {
+            setPublishingPanel(false);
         }
     };
 
@@ -183,13 +304,13 @@ export default function TicketSettings({
                             <p className="mt-1 text-xs text-white/35">Wähle die Discord-Bereiche für neue Tickets und Protokolle.</p>
                         </div>
                         <div className="grid gap-5">
-                            <Field label="Kategorie für neue Tickets">
+                            <Field label="Standard-Kategorie für neue Tickets">
                                 <SearchableSelect
                                     options={categories}
                                     value={settings.parent_category_id}
                                     onChange={value => update("parent_category_id", value)}
                                     type="category"
-                                    placeholder="Discord-Kategorie auswählen"
+                                    placeholder="Fallback-Kategorie auswählen"
                                 />
                             </Field>
                             <Field label="Support-Rolle">
@@ -236,10 +357,69 @@ export default function TicketSettings({
                         </div>
                     </section>
 
+                    <section className="space-y-5 rounded-3xl border border-white/[0.07] bg-white/[0.03] p-6 md:p-7">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="font-bold text-white">Ticket-Kategorien</h3>
+                                <p className="mt-1 text-xs text-white/35">Ordne jede Auswahl einer vorhandenen Discord-Kategorie zu. Ohne Zuordnung gilt die Standard-Kategorie.</p>
+                            </div>
+                            <Button type="button" variant="outline" onClick={resetCategoryDraft} className="shrink-0 gap-2 border-white/10 bg-transparent text-white">
+                                <Plus className="h-4 w-4" /> Neu
+                            </Button>
+                        </div>
+                        <div className="space-y-2">
+                            {ticketCategories.map(category => (
+                                <div key={category.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                                    <div className="min-w-0">
+                                        <p className="truncate text-sm font-semibold text-white">{category.name}</p>
+                                        <p className="truncate text-xs text-white/40">Discord: {category.discord_category_name || "Standard-Kategorie"}</p>
+                                    </div>
+                                    <div className="flex shrink-0 gap-2">
+                                        <Button type="button" variant="outline" onClick={() => editCategory(category)} className="border-white/10 bg-transparent text-white">Bearbeiten</Button>
+                                        <Button type="button" variant="outline" onClick={() => void deleteCategory(category)} className="border-red-500/20 bg-transparent text-red-300"><Trash2 className="h-4 w-4" /></Button>
+                                    </div>
+                                </div>
+                            ))}
+                            {ticketCategories.length === 0 && <p className="rounded-xl border border-dashed border-white/10 p-4 text-sm text-white/40">Noch keine Ticket-Kategorien eingerichtet.</p>}
+                        </div>
+                        <div className="grid gap-4 border-t border-white/[0.07] pt-5">
+                            <Field label="Name">
+                                <Input value={categoryName} maxLength={80} onChange={event => setCategoryName(event.target.value)} className="border-white/10 bg-white/5 text-white" placeholder="z. B. High Team" />
+                            </Field>
+                            <Field label="Beschreibung im Auswahlmenü">
+                                <Input value={categoryDescription} maxLength={1000} onChange={event => setCategoryDescription(event.target.value)} className="border-white/10 bg-white/5 text-white" placeholder="Wobei kann dieses Team helfen?" />
+                            </Field>
+                            <Field label="Discord-Kategorie">
+                                <SearchableSelect options={categories} value={discordCategoryId} onChange={setDiscordCategoryId} type="category" placeholder="Vorhandene Discord-Kategorie auswählen" />
+                            </Field>
+                            <Field label="Fragen (optional, eine pro Zeile; maximal fünf)">
+                                <textarea value={categoryQuestions} maxLength={250} rows={4} onChange={event => setCategoryQuestions(event.target.value)} className="w-full resize-y rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-primary/50" placeholder="Beschreibe dein Anliegen" />
+                            </Field>
+                            <div className="flex gap-2">
+                                <Button type="button" onClick={() => void saveCategory()} disabled={categorySaving || !categoryName.trim()} className="gap-2"><Save className="h-4 w-4" />{categorySaving ? "Speichert..." : categoryDraft ? "Kategorie aktualisieren" : "Kategorie hinzufügen"}</Button>
+                                {categoryDraft && <Button type="button" variant="outline" onClick={resetCategoryDraft} className="border-white/10 bg-transparent text-white">Abbrechen</Button>}
+                            </div>
+                        </div>
+                    </section>
+
+                    <section className="space-y-4 rounded-3xl border border-white/[0.07] bg-white/[0.03] p-6 md:p-7">
+                        <div>
+                            <h3 className="font-bold text-white">Ticket-Panel veröffentlichen</h3>
+                            <p className="mt-1 text-xs text-white/35">Veröffentlicht die aktuellen Panel-Einstellungen mit dem Kategorie-Auswahlmenü direkt in Discord.</p>
+                        </div>
+                        <Field label="Textkanal für das Panel">
+                            <SearchableSelect options={channels} value={panelChannelId} onChange={setPanelChannelId} type="channel" placeholder="Discord-Textkanal auswählen" />
+                        </Field>
+                        <Button type="button" onClick={() => void publishPanel()} disabled={publishingPanel || !panelChannelId || !settings.configured || ticketCategories.length === 0} className="gap-2">
+                            <Send className="h-4 w-4" />{publishingPanel ? "Veröffentlicht..." : "Panel in Discord veröffentlichen"}
+                        </Button>
+                        {(!settings.configured || ticketCategories.length === 0) && <p className="text-xs text-white/35">Speichere zuerst die Grundeinstellungen und richte mindestens eine Ticket-Kategorie ein.</p>}
+                    </section>
+
                     <section className="space-y-6 rounded-3xl border border-white/[0.07] bg-white/[0.03] p-6 md:p-7">
                         <div>
                             <h3 className="font-bold text-white">Panel gestalten</h3>
-                            <p className="mt-1 text-xs text-white/35">Diese Inhalte erscheinen auf dem von <code>/tickets panel</code> geposteten Panel.</p>
+                            <p className="mt-1 text-xs text-white/35">Diese Inhalte erscheinen im Dashboard-Panel und bei Bedarf auch über <code>/tickets panel</code>.</p>
                         </div>
                         <div className="grid gap-5">
                             <Field label="Titel">

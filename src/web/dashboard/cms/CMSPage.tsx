@@ -21,6 +21,7 @@ import CMSRoadmapTab from "./CMSRoadmapTab";
 import CMSTeamTab from "./CMSTeamTab";
 import CMSFeedbackTab from "./CMSFeedbackTab";
 import { useAuth } from "../../components/core/AuthProvider";
+import DashboardHeaderActions from "../../components/layout/DashboardHeaderActions";
 
 const TABS = [
   { id: "posts",     label: "Beiträge",  icon: FileText },
@@ -52,9 +53,10 @@ export default function CMSPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white p-8">
+    <div className="min-h-screen bg-[#090b10] text-white p-5 sm:p-7 md:p-8">
       <div className="max-w-7xl mx-auto">
-        <header className="mb-10">
+        <header className="mb-10 flex flex-wrap items-start justify-between gap-4">
+          <div>
           <div className="flex items-center gap-4 mb-4">
             <Link 
               to="/dash/admin" 
@@ -68,9 +70,11 @@ export default function CMSPage() {
               <span className="text-xs font-black uppercase tracking-[0.2em]">ADMINISTRATION</span>
             </div>
           </div>
-          <h1 className="text-4xl font-black tracking-tighter italic">
+          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">
             CONTENT <span className="text-primary">MANAGEMENT</span>
           </h1>
+          </div>
+          <DashboardHeaderActions showServers={false} />
         </header>
 
         {/* Tabs */}

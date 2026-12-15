@@ -8,7 +8,7 @@ from .dependencies import (
     get_globalchat_db, get_level_db, get_logging_db, 
     get_autorole_db, get_autodelete_db, get_tempvc_db
 )
-from .guild_routes import check_guild_perms
+from .guild_routes import check_guild_perms, fetch_supported_guild_channels
 from .schemas import (
     GeneralSettingsUpdate, WelcomeSettingsUpdate, AntiSpamSettingsUpdate, 
     GlobalChatSettingsUpdate, LoggingSettingsUpdate, AutoRoleSettingsUpdate, 
@@ -452,7 +452,7 @@ async def get_autodelete_settings(guild_id: int, user: dict = Depends(get_curren
     """Fetch AutoDelete settings."""
     try:
         guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
-        guild_channels = await guild.fetch_channels()
+        guild_channels = await fetch_supported_guild_channels(guild)
         text_channel_ids = {channel.id for channel in guild_channels if isinstance(channel, discord.TextChannel)}
         await db.ensure_connection()
         settings = [
@@ -476,7 +476,7 @@ async def update_autodelete_settings(guild_id: int, items: List[AutoDeleteItem],
     """Update AutoDelete settings."""
     try:
         guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
-        guild_channels = await guild.fetch_channels()
+        guild_channels = await fetch_supported_guild_channels(guild)
         text_channel_ids = {channel.id for channel in guild_channels if isinstance(channel, discord.TextChannel)}
         channel_configs = {}
         for item in items:

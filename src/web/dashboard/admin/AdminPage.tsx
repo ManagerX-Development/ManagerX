@@ -27,6 +27,7 @@ import AdminBlacklist from "./AdminBlacklist";
 import AdminAnalytics from "./AdminAnalytics";
 import AdminGlobalChat from "./AdminGlobalChat";
 import AdminWebProfiles from "./AdminWebProfiles";
+import DashboardHeaderActions from "../../components/layout/DashboardHeaderActions";
 
 const AdminPage = () => {
   const { user, loading, token } = useAuth();
@@ -133,21 +134,14 @@ const AdminPage = () => {
   if (loading) return null;
 
   return (
-    <div className="min-h-screen bg-[#030305] text-white relative overflow-hidden">
+    <div className="min-h-screen bg-[#090b10] text-white relative overflow-hidden">
       {/* Ambient Background */}
       <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-[-20%] right-[-5%] w-[600px] h-[600px] rounded-full bg-red-600/[0.06] blur-[120px]" />
-        <div className="absolute top-[40%] left-[-10%] w-[500px] h-[500px] rounded-full bg-violet-900/[0.05] blur-[100px]" />
-        <div
-          className="absolute inset-0 opacity-[0.02]"
-          style={{
-            backgroundImage: `linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)`,
-            backgroundSize: "60px 60px"
-          }}
-        />
+        <div className="absolute -top-56 right-[-8rem] h-[34rem] w-[34rem] rounded-full bg-primary/[0.05] blur-[115px]" />
+        <div className="absolute top-[42%] left-[-14rem] h-[32rem] w-[32rem] rounded-full bg-violet-500/[0.025] blur-[120px]" />
       </div>
 
-      <div className="relative z-10 p-6 md:p-10 max-w-7xl mx-auto">
+      <div className="relative z-10 p-5 sm:p-7 md:p-10 max-w-7xl mx-auto">
 
         {/* Header */}
         <motion.header
@@ -164,9 +158,9 @@ const AdminPage = () => {
                 <p className="text-[10px] font-black uppercase tracking-[0.25em] text-primary/70">ManagerX HQ</p>
               </div>
             </div>
-            <h1 className="text-5xl md:text-6xl font-black tracking-tighter">
+            <h1 className="text-4xl md:text-5xl font-semibold tracking-tight">
               Admin{" "}
-              <span className="bg-clip-text text-transparent bg-gradient-to-r from-primary via-red-400 to-primary">
+              <span className="text-white/60">
                 Zentrale
               </span>
             </h1>
@@ -196,6 +190,7 @@ const AdminPage = () => {
               </div>
             </div>
           </motion.div>
+          <DashboardHeaderActions backTo="/dash/guilds" backLabel="Server" showServers={false} />
         </motion.header>
 
         {/* Stats Grid */}

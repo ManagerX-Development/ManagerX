@@ -37,6 +37,7 @@ import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Switch } from "../../components/ui/switch";
 import { ProfileBackground } from "../../components/webprofile/ProfileBackground";
+import DashboardHeaderActions from "../../components/layout/DashboardHeaderActions";
 import {
   ServerProfileCard,
   UserProfileCard,
@@ -1390,8 +1391,10 @@ export default function WebProfileStudioPage() {
             </div>
           </div>
 
-          {profile.exists && profile.handle && (
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <DashboardHeaderActions showServers={false} />
+            {profile.exists && profile.handle && (
+              <>
               <Link
                 to={`/u/${profile.handle}`}
                 className="inline-flex items-center gap-2 px-4 h-11 rounded-xl bg-white/5 hover:bg-white/10 text-white hover:text-white border border-white/10 text-xs font-semibold transition-colors"
@@ -1410,8 +1413,9 @@ export default function WebProfileStudioPage() {
               >
                 <Copy className="w-4 h-4" />
               </Button>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </header>
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">

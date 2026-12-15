@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from datetime import timedelta
 import discord
 import logging
+from discord.guild import _guild_channel_factory
 from .dependencies import get_current_user, get_bot
 
 logger = logging.getLogger(__name__)
@@ -31,28 +32,73 @@ async def check_guild_perms(guild_id: int, user_id: int, bot):
     
     return guild, member
 
+
+def _audit_json_value(value):
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _audit_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_audit_json_value(item) for item in value]
+    if hasattr(value, "id"):
+        result = {"id": str(value.id)}
+        if getattr(value, "name", None) is not None:
+            result["name"] = str(value.name)
+        return result
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        return isoformat()
+    name = getattr(value, "name", None)
+    return str(name if name is not None else value)
+
+
+async def fetch_supported_guild_channels(guild):
+    """Fetch Discord channels while skipping types this Pycord version cannot parse."""
+    payloads = await guild._state.http.get_all_guild_channels(guild.id)
+    channels = []
+    skipped_types = {}
+
+    for payload in payloads:
+        channel_type = payload.get("type")
+        factory, _ = _guild_channel_factory(channel_type)
+        if factory is None:
+            skipped_types[channel_type] = skipped_types.get(channel_type, 0) + 1
+            continue
+        channels.append(factory(guild=guild, state=guild._state, data=payload))
+
+    if skipped_types:
+        logger.warning(
+            "Skipped unsupported Discord channel types for guild %s: %s",
+            guild.id,
+            skipped_types,
+        )
+
+    return channels
+
 @router.get("/{guild_id}/channels")
 async def get_guild_channels(guild_id: int, user: dict = Depends(get_current_user), bot = Depends(get_bot)):
+    try:
+        return await _get_guild_channels(guild_id, user, bot)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Unerwarteter Fehler beim Laden der Kanäle für Guild %s", guild_id)
+        raise HTTPException(
+            status_code=500,
+            detail="Kanalliste konnte serverseitig nicht geladen werden. Details stehen im API-Log.",
+        ) from exc
+
+
+async def _get_guild_channels(guild_id: int, user: dict, bot):
     guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
-    source = "discord"
-    warning = None
 
     try:
-        guild_channels = await guild.fetch_channels()
+        guild_channels = await fetch_supported_guild_channels(guild)
     except discord.HTTPException as exc:
-        if not guild.channels:
-            raise HTTPException(
-                status_code=502,
-                detail="Discord konnte die Kanalliste nicht abrufen. Bitte versuche es erneut.",
-            ) from exc
-        logger.warning(
-            "Using cached channels for guild %s after Discord API error: %s",
-            guild_id,
-            exc,
-        )
-        guild_channels = guild.channels
-        source = "cache"
-        warning = "Discord war nicht erreichbar; es wird eine möglicherweise veraltete Kanalliste angezeigt."
+        raise HTTPException(
+            status_code=502,
+            detail="Discord konnte die Kanalliste nicht abrufen. Bitte versuche es erneut.",
+        ) from exc
 
     def serialize_channel(channel):
         category = getattr(channel, "category", None)
@@ -85,8 +131,6 @@ async def get_guild_channels(guild_id: int, user: dict = Depends(get_current_use
         "success": True,
         "channels": [serialize_channel(channel) for channel in text_channels],
         "forum_channels": [serialize_channel(channel) for channel in forum_channels],
-        "source": source,
-        "warning": warning,
     }
 
 @router.get("/{guild_id}/roles")
@@ -110,6 +154,45 @@ async def get_guild_voice_channels(guild_id: int, user: dict = Depends(get_curre
     guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
     channels = [{"id": str(c.id), "name": c.name} for c in guild.voice_channels]
     return {"channels": channels}
+
+
+@router.get("/{guild_id}/audit-log")
+async def get_guild_audit_log(
+    guild_id: int,
+    limit: int = Query(default=500, ge=1, le=500),
+    user: dict = Depends(get_current_user),
+    bot=Depends(get_bot),
+):
+    guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+    try:
+        entries = []
+        async for entry in guild.audit_logs(limit=limit):
+            before = getattr(entry.changes, "before", None)
+            after = getattr(entry.changes, "after", None)
+            actor = entry.user
+            target = entry.target
+            entries.append({
+                "id": str(entry.id),
+                "action": entry.action.name.replace("_", " ").title(),
+                "actor_id": str(actor.id) if actor else None,
+                "actor_name": getattr(actor, "display_name", None) or getattr(actor, "name", None) or "Unbekannt",
+                "target_id": str(target.id) if getattr(target, "id", None) is not None else None,
+                "target_name": getattr(target, "display_name", None) or getattr(target, "name", None) or (str(target) if target else "Unbekannt"),
+                "reason": entry.reason,
+                "created_at": entry.created_at.isoformat(),
+                "changes_before": _audit_json_value(getattr(before, "__dict__", {})),
+                "changes_after": _audit_json_value(getattr(after, "__dict__", {})),
+            })
+    except discord.Forbidden as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="ManagerX benötigt die Discord-Berechtigung „Audit-Log ansehen“.",
+        ) from exc
+    except discord.HTTPException as exc:
+        logger.exception("Discord-Audit-Log für Guild %s konnte nicht geladen werden", guild_id)
+        raise HTTPException(status_code=502, detail="Discord-Audit-Log konnte nicht geladen werden.") from exc
+
+    return {"success": True, "entries": entries, "count": len(entries), "limit": limit}
 
 @router.get("/{guild_id}/stats")
 async def get_guild_stats(guild_id: int, user: dict = Depends(get_current_user), bot = Depends(get_bot)):
@@ -194,87 +277,94 @@ async def get_guild_stats(guild_id: int, user: dict = Depends(get_current_user),
         print(f"Stats error: {e}")
         return {"total_members": guild.member_count, "online_members": 0}
 
-@router.get("/{guild_id}/mega-data")
-async def get_mega_data(guild_id: int, user: dict = Depends(get_current_user), bot = Depends(get_bot)):
+@router.get("/{guild_id}/module-status")
+async def get_guild_module_status(guild_id: int, user: dict = Depends(get_current_user), bot = Depends(get_bot)):
     guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+    from mxmariadb import (
+        AntiSpamDatabase,
+        AutoDeleteDB,
+        AutoRoleDatabase,
+        GlobalChatDatabase,
+        LevelDatabase,
+        LoggingDatabase,
+        ManagementDatabase,
+        TempVCDatabase,
+        WelcomeDatabase,
+    )
 
-    try:
-        stats = await get_guild_stats(guild_id, user, bot)
-        core_settings = {}
-        if hasattr(bot, "settings_db"):
-            await bot.settings_db.ensure_connection()
-            core_settings = await bot.settings_db.get_guild_settings(guild_id)
+    async def get_level_status():
+        config = await LevelDatabase().get_guild_config(guild_id)
+        return bool(config.get("enabled", False))
 
-        from mxmariadb import (
-            AntiSpamDatabase,
-            AutoDeleteDB,
-            AutoRoleDatabase,
-            GlobalChatDatabase,
-            LevelDatabase,
-            LoggingDatabase,
-            ManagementDatabase,
-            TempVCDatabase,
-            WelcomeDatabase,
-        )
+    async def get_antispam_status():
+        return bool(await AntiSpamDatabase().get_spam_settings(guild_id))
 
-        level_config = await LevelDatabase().get_guild_config(guild_id)
-        level_active = bool(level_config.get("enabled", False))
-        antispam_active = bool(await AntiSpamDatabase().get_spam_settings(guild_id))
-        welcome_settings = await WelcomeDatabase().get_welcome_settings(guild_id)
-        welcome_active = bool(welcome_settings and welcome_settings.get("enabled"))
-        global_active = bool(await GlobalChatDatabase().get_globalchat_channel(guild_id))
-        logging_active = bool(await LoggingDatabase().get_all_log_channels(guild_id))
+    async def get_welcome_status():
+        settings = await WelcomeDatabase().get_welcome_settings(guild_id)
+        return bool(settings and settings.get("enabled"))
 
-        autorole_db = AutoRoleDatabase()
-        await autorole_db.ensure_connection()
-        autorole_active = bool(await autorole_db.get_enabled_autoroles(guild_id))
-        autodelete_db = AutoDeleteDB()
-        await autodelete_db.ensure_connection()
-        autodelete_active = any(
-            (channel := guild.get_channel(channel_id)) is not None
+    async def get_globalchat_status():
+        return bool(await GlobalChatDatabase().get_globalchat_channel(guild_id))
+
+    async def get_logging_status():
+        return bool(await LoggingDatabase().get_all_log_channels(guild_id))
+
+    async def get_autorole_status():
+        db = AutoRoleDatabase()
+        await db.ensure_connection()
+        return bool(await db.get_enabled_autoroles(guild_id))
+
+    async def get_autodelete_status():
+        db = AutoDeleteDB()
+        await db.ensure_connection()
+        return any(
+            (channel := guild.get_channel(int(channel_id))) is not None
             and channel.guild.id == guild_id
-            for channel_id, *_ in await autodelete_db.get_all()
+            for channel_id, *_ in await db.get_all()
         )
 
-        tempvc_db = TempVCDatabase()
-        await tempvc_db.ensure_connection()
-        tempvc_active = bool(await tempvc_db.get_tempvc_settings(guild_id))
+    async def get_tempvc_status():
+        db = TempVCDatabase()
+        await db.ensure_connection()
+        return bool(await db.get_tempvc_settings(guild_id))
 
-        db_m = ManagementDatabase()
-        await db_m.ensure_connection()
-        autoresponder_active = len(await db_m.get_auto_responses(guild_id)) > 0
-        applications_active = len(await db_m.get_questions(guild_id)) > 0
-        newssync_active = any(c['guild_id'] == guild_id for c in await db_m.get_sync_channels())
+    async def get_management_status(method: str):
+        db = ManagementDatabase()
+        await db.ensure_connection()
+        if method == "auto_responder":
+            return bool(await db.get_auto_responses(guild_id))
+        if method == "applications":
+            return bool(await db.get_questions(guild_id))
+        return any(int(item.get("guild_id", 0)) == guild_id for item in await db.get_sync_channels())
 
-        return {
-            "success": True,
-            "data": {
-                "settings": {
-                    "welcome_message": welcome_active,
-                    "language": core_settings.get("language", "de"),
-                    "user_role_id": str(core_settings.get("user_role_id")) if core_settings.get("user_role_id") else None,
-                    "team_role_id": str(core_settings.get("team_role_id")) if core_settings.get("team_role_id") else None,
-                    "auto_mod": antispam_active,
-                    "level_system": level_active,
-                    "anti_spam": antispam_active,
-                    "global_network": global_active,
-                    "logging": logging_active,
-                    "auto_roles": autorole_active,
-                    "auto_delete": autodelete_active,
-                    "temp_vc": tempvc_active,
-                    "auto_responder": autoresponder_active,
-                    "applications": applications_active,
-                    "news_sync": newssync_active,
-                },
-                "stats": stats,
-                "metadata": {
-                    "channels": [{"id": str(c.id), "name": c.name} for c in guild.text_channels],
-                    "forum_channels": [{"id": str(c.id), "name": c.name} for c in guild.forum_channels],
-                    "roles": [{"id": str(r.id), "name": r.name, "color": str(r.color)} for r in guild.roles if not r.is_default() and not r.managed],
-                    "categories": [{"id": str(c.id), "name": c.name} for c in guild.categories],
-                    "voice_channels": [{"id": str(c.id), "name": c.name} for c in guild.voice_channels]
-                }
-            }
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    async def get_role_feature_status(feature: str):
+        if not hasattr(bot, "settings_db"):
+            raise RuntimeError("Settings database is not ready")
+        await bot.settings_db.ensure_connection()
+        settings = await bot.settings_db.get_role_feature_settings(guild_id)
+        return bool(settings.get(feature))
+
+    loaders = {
+        "level_system": get_level_status,
+        "anti_spam": get_antispam_status,
+        "welcome_message": get_welcome_status,
+        "global_network": get_globalchat_status,
+        "logging": get_logging_status,
+        "auto_roles": get_autorole_status,
+        "auto_delete": get_autodelete_status,
+        "temp_vc": get_tempvc_status,
+        "auto_responder": lambda: get_management_status("auto_responder"),
+        "applications": lambda: get_management_status("applications"),
+        "news_sync": lambda: get_management_status("news_sync"),
+        "nametag": lambda: get_role_feature_status("nametag_enabled"),
+        "role_sync": lambda: get_role_feature_status("role_sync_enabled"),
+    }
+    modules = {}
+    for name, load_status in loaders.items():
+        try:
+            modules[name] = await load_status()
+        except Exception:
+            modules[name] = None
+            logger.exception("Could not load %s module status for guild %s", name, guild_id)
+
+    return {"success": True, "modules": modules}

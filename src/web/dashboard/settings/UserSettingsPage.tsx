@@ -38,6 +38,7 @@ import { Toaster, toast } from "sonner";
 import { cn } from "../../lib/utils";
 
 import { API_URL } from "../../lib/api";
+import DashboardHeaderActions from "../../components/layout/DashboardHeaderActions";
 
 export default function UserSettingsPage() {
     const { token, user } = useAuth();
@@ -125,7 +126,7 @@ export default function UserSettingsPage() {
     }
 
     return (
-        <div className="min-h-screen bg-background text-foreground p-4 md:p-8 relative overflow-hidden flex flex-col items-center">
+        <div className="min-h-screen bg-[#090b10] text-foreground p-4 sm:p-6 md:p-8 relative overflow-hidden flex flex-col items-center">
             <Toaster theme="dark" position="bottom-right" />
 
             {/* Premium Background */}
@@ -140,7 +141,7 @@ export default function UserSettingsPage() {
                     className="flex flex-col md:flex-row md:items-center justify-between gap-6"
                 >
                     <div className="flex items-center gap-5">
-                        <Link to="/">
+                        <Link to="/dash/guilds" aria-label="Zur Serverauswahl">
                             <Button variant="outline" size="icon" className="group rounded-xl w-12 h-12 border-white/10 bg-white/5 hover:bg-white/10 hover:text-white transition-all shadow-xl shadow-black/20">
                                 <ChevronLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
                             </Button>
@@ -150,23 +151,27 @@ export default function UserSettingsPage() {
                                 <User className="w-3 h-3 text-primary" />
                                 <span className="text-[9px] font-black uppercase tracking-[0.2em] text-primary">User Intelligence</span>
                             </div>
-                            <h1 className="text-4xl font-black tracking-tighter text-white leading-none">Profil <span className="text-primary">Kontrolle</span></h1>
-                            <p className="text-muted-foreground text-xs font-bold uppercase tracking-widest opacity-40">Personalisierung & Metriken</p>
+                            <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white leading-none">Profil <span className="text-white/60">und Einstellungen</span></h1>
+                            <p className="text-muted-foreground text-sm mt-1">Personalisierung und deine ManagerX-Daten</p>
                         </div>
                     </div>
 
-                    <Button
-                        onClick={handleSave}
-                        disabled={isSaving}
-                        className="rounded-2xl px-10 h-14 gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-2xl shadow-primary/30 transition-all hover:scale-[1.05] active:scale-[0.95] font-bold"
-                    >
-                        {isSaving ? (
-                            <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        ) : (
-                            <Save className="w-5 h-5" />
-                        )}
-                        Save Changes
-                    </Button>
+                    <div className="flex items-center gap-3">
+                        <DashboardHeaderActions showServers={false} />
+                        <Button
+                            onClick={handleSave}
+                            disabled={isSaving}
+                            className="rounded-2xl px-6 sm:px-10 h-12 sm:h-14 gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-2xl shadow-primary/30 transition-all font-bold"
+                        >
+                            {isSaving ? (
+                                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                            ) : (
+                                <Save className="w-5 h-5" />
+                            )}
+                            <span className="hidden sm:inline">Änderungen speichern</span>
+                            <span className="sm:hidden">Speichern</span>
+                        </Button>
+                    </div>
                 </motion.div>
 
                 <div className="grid grid-cols-1 gap-10">

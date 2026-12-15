@@ -16,6 +16,7 @@ import {
 import { useAuth } from "../../components/core/AuthProvider";
 import { SearchableSelect } from "../../components/ui/SearchableSelect";
 import { API_URL } from "../../lib/api";
+import DashboardHeaderActions from "../../components/layout/DashboardHeaderActions";
 
 interface Channel {
   id: string;
@@ -220,10 +221,10 @@ export default function SetupWizard() {
   const progress = step >= steps.length ? 100 : ((step + 1) / steps.length) * 100;
 
   return (
-    <div className="min-h-screen bg-[#030305] text-white relative overflow-hidden">
+    <div className="min-h-screen bg-[#090b10] text-white relative overflow-hidden">
       <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-[-15%] right-[-5%] w-[600px] h-[600px] rounded-full bg-red-600/[0.06] blur-[120px]" />
-        <div className="absolute bottom-[-20%] left-[-5%] w-[500px] h-[500px] rounded-full bg-red-900/[0.04] blur-[100px]" />
+        <div className="absolute -top-56 right-[-8rem] h-[34rem] w-[34rem] rounded-full bg-primary/[0.05] blur-[115px]" />
+        <div className="absolute bottom-[-20rem] left-[-10rem] h-[34rem] w-[34rem] rounded-full bg-indigo-500/[0.025] blur-[120px]" />
       </div>
 
       <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-4xl flex-col px-5 py-8 md:px-8 md:py-12">
@@ -236,6 +237,7 @@ export default function SetupWizard() {
             <Bot className="h-4 w-4" />
             ManagerX Setup
           </div>
+          <DashboardHeaderActions showServers={false} />
         </header>
 
         <section className="mb-8">
@@ -243,7 +245,7 @@ export default function SetupWizard() {
             <Sparkles className="h-3.5 w-3.5" />
             Einrichtung für {guildName}
           </div>
-          <h1 className="text-4xl font-black tracking-tight md:text-5xl">Dein Server, startklar.</h1>
+          <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Dein Server, startklar.</h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/50 md:text-base">
             Richte die wichtigsten Funktionen Schritt für Schritt ein. Du kannst optionale Schritte überspringen und später jederzeit ändern.
           </p>

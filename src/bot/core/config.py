@@ -11,6 +11,18 @@ from pathlib import Path
 from colorama import Fore, Style
 import sys
 import os
+from copy import deepcopy
+
+
+def _deep_merge(base: dict, overrides: dict) -> dict:
+    """Führt Profilwerte rekursiv über den Basiswerten zusammen."""
+    merged = deepcopy(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = deepcopy(value)
+    return merged
 
 class ConfigDict(dict):
     """Ein Dictionary, das Punkt-Notation erlaubt (Config.section.key)"""
@@ -79,27 +91,53 @@ class BotConfig(metaclass=ConfigMeta):
         
         try:
             with open(config_path, 'r', encoding='utf-8') as f:
-                data = yaml.safe_load(f)
+                data = yaml.safe_load(f) or {}
+                if not isinstance(data, dict):
+                    raise ValueError("Die oberste Ebene der config.yaml muss ein YAML-Objekt sein.")
+
+                runtime = data.get('runtime', {})
+                if not isinstance(runtime, dict):
+                    raise ValueError("'runtime' muss ein YAML-Objekt sein.")
+                profiles = runtime.get('profiles', {})
+                if not isinstance(profiles, dict):
+                    raise ValueError("'runtime.profiles' muss ein YAML-Objekt sein.")
+
+                environment = os.getenv('MANAGERX_ENVIRONMENT', runtime.get('environment', 'production'))
+                if not isinstance(environment, str) or not environment.strip():
+                    raise ValueError("'runtime.environment' muss 'production' oder 'test' sein.")
+                environment = environment.strip().lower()
+                if environment not in ('production', 'test'):
+                    raise ValueError(
+                        f"Ungültige Laufzeitumgebung '{environment}'. Erlaubt sind: production, test."
+                    )
+
+                profile = profiles.get(environment, {})
+                if not isinstance(profile, dict):
+                    raise ValueError(f"Das Profil 'runtime.profiles.{environment}' muss ein YAML-Objekt sein.")
+
+                # Profildefinition aus den Laufzeitdaten entfernen, damit es nicht
+                # versehentlich als normale Bot-Konfiguration behandelt wird.
+                effective_data = deepcopy(data)
+                effective_data.pop('runtime', None)
+                effective_data = _deep_merge(effective_data, profile)
+                effective_data['runtime'] = {'environment': environment}
+
                 print(f"[{Fore.BLUE}DEBUG{Style.RESET_ALL}] Lade Config von: {config_path}")
-                print(f"[{Fore.BLUE}DEBUG{Style.RESET_ALL}] Keys in Config: {list(data.keys()) if data else 'None'}")
-                cls._data = ConfigDict(data)
+                print(f"[{Fore.BLUE}DEBUG{Style.RESET_ALL}] Laufzeitumgebung: {environment}")
+                print(f"[{Fore.BLUE}DEBUG{Style.RESET_ALL}] Keys in Config: {list(effective_data.keys())}")
+                cls._data = ConfigDict(effective_data)
                 
                 # Grundlegende Prüfung
                 if not cls._data.bot.get('enabled', True):
                     print(f"[{Fore.YELLOW}INFO{Style.RESET_ALL}] Bot ist in config.yaml deaktiviert. Beende...")
                     sys.exit(0)
                 
-                return data
+                return effective_data
         except Exception as e:
             print(f"[{Fore.RED}ERROR{Style.RESET_ALL}] Konfigurationsfehler: {e}")
             import traceback
             traceback.print_exc()
             sys.exit(1)
-
-# Alias für ConfigLoader
-class ConfigLoader:
-    def __init__(self, basedir): self.basedir = basedir
-    def load(self): return BotConfig.load(self.basedir)
 
 # Alias für ConfigLoader
 class ConfigLoader:

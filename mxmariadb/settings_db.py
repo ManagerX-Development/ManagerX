@@ -32,6 +32,55 @@ class SettingsDB(MariaConnector):
                         language VARCHAR(10) NOT NULL DEFAULT 'de'
                     )
                 """)
+                if MariaConnector._backend == "sqlite":
+                    await cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                    table_names = {row[0] for row in await cur.fetchall()}
+                else:
+                    await cur.execute("SHOW TABLES")
+                    table_names = {row[0] for row in await cur.fetchall()}
+
+                if "guild_role_features" in table_names:
+                    if MariaConnector._backend == "sqlite":
+                        await cur.execute("PRAGMA table_info(guild_role_features)")
+                        columns = {row[1] for row in await cur.fetchall()}
+                    else:
+                        await cur.execute("SHOW COLUMNS FROM guild_role_features")
+                        columns = {row[0] for row in await cur.fetchall()}
+                    if "guild_id" not in columns:
+                        legacy_name = "guild_role_features_legacy"
+                        suffix = 2
+                        while legacy_name in table_names:
+                            legacy_name = f"guild_role_features_legacy_{suffix}"
+                            suffix += 1
+                        if MariaConnector._backend == "sqlite":
+                            await cur.execute(f"ALTER TABLE guild_role_features RENAME TO {legacy_name}")
+                        else:
+                            await cur.execute(f"RENAME TABLE guild_role_features TO {legacy_name}")
+                        logger.warning(
+                            "Legacy guild_role_features schema preserved as %s; initializing the per-server schema.",
+                            legacy_name,
+                        )
+                    else:
+                        feature_columns = {
+                            "nametag_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+                            "nametag_mappings": "LONGTEXT NULL",
+                            "role_sync_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+                            "role_sync_mappings": "LONGTEXT NULL",
+                        }
+                        for column, definition in feature_columns.items():
+                            if column not in columns:
+                                await cur.execute(
+                                    f"ALTER TABLE guild_role_features ADD COLUMN {column} {definition}"
+                                )
+                await cur.execute("""
+                    CREATE TABLE IF NOT EXISTS guild_role_features (
+                        guild_id BIGINT PRIMARY KEY,
+                        nametag_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                        nametag_mappings LONGTEXT NOT NULL,
+                        role_sync_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                        role_sync_mappings LONGTEXT NOT NULL
+                    )
+                """)
             await conn.commit()
         logger.info("MariaDB settings tables initialized")
 
@@ -80,6 +129,57 @@ class SettingsDB(MariaConnector):
                         await cur.execute(
                             f"UPDATE guild_settings_core SET {key} = %s WHERE guild_id = %s",
                             (value, guild_id))
+            await conn.commit()
+
+    async def get_role_feature_settings(self, guild_id: int) -> Dict:
+        import json
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    "SELECT nametag_enabled, nametag_mappings, role_sync_enabled, role_sync_mappings "
+                    "FROM guild_role_features WHERE guild_id = %s", (guild_id,))
+                row = await cur.fetchone()
+        if not row:
+            return {"nametag_enabled": False, "nametag_mappings": [], "role_sync_enabled": False, "role_sync_mappings": []}
+        for key in ("nametag_mappings", "role_sync_mappings"):
+            try:
+                row[key] = json.loads(row[key] or "[]")
+            except (TypeError, ValueError):
+                row[key] = []
+        return dict(row)
+
+    async def update_role_feature_settings(self, guild_id: int, **kwargs):
+        import json
+        allowed = {"nametag_enabled", "nametag_mappings", "role_sync_enabled", "role_sync_mappings"}
+        updates = {key: value for key, value in kwargs.items() if key in allowed}
+        if not updates:
+            return
+        defaults = {
+            "nametag_enabled": False,
+            "nametag_mappings": [],
+            "role_sync_enabled": False,
+            "role_sync_mappings": [],
+        }
+        values = {key: updates.get(key, default) for key, default in defaults.items()}
+        values = {key: (json.dumps(value) if key.endswith("_mappings") else value) for key, value in values.items()}
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                columns = ["guild_id", *values]
+                params = [guild_id, *values.values()]
+                await cur.execute("SELECT guild_id FROM guild_role_features WHERE guild_id = %s", (guild_id,))
+                if await cur.fetchone():
+                    assignments = ", ".join(f"{key} = %s" for key in values)
+                    await cur.execute(
+                        f"UPDATE guild_role_features SET {assignments} WHERE guild_id = %s",
+                        [*values.values(), guild_id])
+                else:
+                    columns = ["guild_id", *values]
+                    params = [guild_id, *values.values()]
+                    await cur.execute(
+                        f"INSERT INTO guild_role_features ({', '.join(columns)}) "
+                        f"VALUES ({', '.join(['%s'] * len(columns))})", params)
             await conn.commit()
 
     async def get_guild_language(self, guild_id: int) -> str:
