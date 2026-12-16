@@ -18,7 +18,9 @@ class TicketDatabase(MariaConnector):
                         panel_title VARCHAR(100) NOT NULL DEFAULT 'Support-Ticket',
                         panel_description TEXT NULL,
                         panel_color VARCHAR(7) NOT NULL DEFAULT '#5865F2',
-                        banner_url VARCHAR(500) NULL
+                        banner_url VARCHAR(500) NULL,
+                        panel_channel_id BIGINT NULL,
+                        panel_message_id BIGINT NULL
                     )
                 """)
                 await cur.execute("""
@@ -28,6 +30,7 @@ class TicketDatabase(MariaConnector):
                         name VARCHAR(80) NOT NULL,
                         description VARCHAR(1000) NOT NULL,
                         questions TEXT NOT NULL,
+                        discord_category_id BIGINT NULL,
                         is_active TINYINT(1) NOT NULL DEFAULT 1,
                         UNIQUE KEY uq_ticket_category_name (guild_id, name),
                         INDEX idx_ticket_categories_guild (guild_id, is_active)
@@ -106,6 +109,18 @@ class TicketDatabase(MariaConnector):
                     "ALTER TABLE ticket_settings ADD COLUMN IF NOT EXISTS "
                     "banner_url VARCHAR(500) NULL"
                 )
+                await cur.execute(
+                    "ALTER TABLE ticket_settings ADD COLUMN IF NOT EXISTS "
+                    "panel_channel_id BIGINT NULL"
+                )
+                await cur.execute(
+                    "ALTER TABLE ticket_settings ADD COLUMN IF NOT EXISTS "
+                    "panel_message_id BIGINT NULL"
+                )
+                await cur.execute(
+                    "ALTER TABLE ticket_categories ADD COLUMN IF NOT EXISTS "
+                    "discord_category_id BIGINT NULL"
+                )
                 for column_definition in (
                     "assigned_to BIGINT NULL",
                     "priority VARCHAR(20) NOT NULL DEFAULT 'normal'",
@@ -131,7 +146,8 @@ class TicketDatabase(MariaConnector):
                 await cur.execute(
                     "SELECT parent_category_id, support_role_id, log_channel_id, "
                     "max_open_per_user, reminder_after_hours, panel_title, "
-                    "panel_description, panel_color, banner_url "
+                    "panel_description, panel_color, banner_url, "
+                    "panel_channel_id, panel_message_id "
                     "FROM ticket_settings WHERE guild_id = %s",
                     (guild_id,),
                 )
@@ -194,31 +210,61 @@ class TicketDatabase(MariaConnector):
             await conn.commit()
         return updated
 
+    async def set_panel_message(self, guild_id: int, channel_id: int, message_id: int):
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE ticket_settings SET panel_channel_id = %s, panel_message_id = %s "
+                    "WHERE guild_id = %s",
+                    (channel_id, message_id, guild_id),
+                )
+            await conn.commit()
+
     async def get_categories(self, guild_id: int):
         await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cur:
                 await cur.execute(
-                    "SELECT id, name, description, questions FROM ticket_categories "
+                    "SELECT id, name, description, questions, discord_category_id FROM ticket_categories "
                     "WHERE guild_id = %s AND is_active = 1 ORDER BY id",
                     (guild_id,),
                 )
                 return [dict(row) for row in await cur.fetchall()]
 
     async def add_category(
-        self, guild_id: int, name: str, description: str, questions: str
+        self, guild_id: int, name: str, description: str, questions: str,
+        discord_category_id: int = None,
     ) -> int:
         await self.ensure_connection()
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     "INSERT INTO ticket_categories "
-                    "(guild_id, name, description, questions) VALUES (%s, %s, %s, %s)",
-                    (guild_id, name, description, questions),
+                    "(guild_id, name, description, questions, discord_category_id) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (guild_id, name, description, questions, discord_category_id),
                 )
                 category_id = cur.lastrowid
             await conn.commit()
         return category_id
+
+    async def update_category(
+        self, guild_id: int, category_id: int, name: str, description: str,
+        questions: str, discord_category_id: int = None,
+    ) -> bool:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "UPDATE ticket_categories SET name = %s, description = %s, "
+                    "questions = %s, discord_category_id = %s "
+                    "WHERE guild_id = %s AND id = %s AND is_active = 1",
+                    (name, description, questions, discord_category_id, guild_id, category_id),
+                )
+                updated = cur.rowcount > 0
+            await conn.commit()
+        return updated
 
     async def remove_category(self, guild_id: int, category_id: int):
         await self.ensure_connection()

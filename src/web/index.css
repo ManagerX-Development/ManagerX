@@ -777,6 +777,16 @@ html {
   box-shadow: 0 0 20px hsl(var(--primary) / 0.4);
 }
 
+/* Keep the dashboard module navigation scrollable without showing a native track. */
+.scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+
 /* Selection */
 ::selection {
   background: hsl(var(--primary) / 0.4);

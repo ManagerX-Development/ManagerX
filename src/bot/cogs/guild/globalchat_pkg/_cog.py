@@ -19,6 +19,7 @@ db = GlobalChatDatabase()
 
 class GlobalChat(ezcord.Cog):
     globalchat = SlashCommandGroup("globalchat", "GlobalChat Verwaltung")
+    networkchat = SlashCommandGroup("networkchat", "Private Netzwerke verwalten")
 
     def __init__(self, bot):
         self.bot = bot
@@ -170,6 +171,107 @@ class GlobalChat(ezcord.Cog):
 
         successful, failed = await self.sender.send_global_message(message, attachment_data)
         logger.info(f"🌍 GlobalChat: Nachricht von {message.guild.name} | User: {message.author.name} | ✅ {successful} | ❌ {failed}")
+
+    @ezcord.Cog.listener("on_message")
+    async def on_networkchat_message(self, message: discord.Message):
+        if not message.guild or message.author.bot:
+            return
+        channel_id = await db.get_networkchat_channel(message.guild.id)
+        if message.channel.id != channel_id or message.channel.is_nsfw():
+            return
+
+        key_hash = await db.get_networkchat_key_hash(message.guild.id)
+        if not key_hash:
+            return
+        settings = await db.get_guild_settings(message.guild.id)
+        is_valid, reason = await self.validator.validate_message(message, settings)
+        if not is_valid:
+            if any(word in reason for word in ("Blacklist", "NSFW", "Gefilterte", "Ungültige Anhänge", "zu groß")):
+                try:
+                    await message.add_reaction("❌")
+                    await asyncio.sleep(2)
+                    await message.delete()
+                except (discord.Forbidden, discord.NotFound):
+                    pass
+            return
+
+        bucket = self.message_cooldown.get_bucket(message)
+        if bucket.update_rate_limit():
+            try:
+                await message.add_reaction("⏰")
+                await asyncio.sleep(2)
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+            return
+
+        attachment_data = []
+        try:
+            for attachment in message.attachments:
+                if attachment.size <= self.config.MAX_FILE_SIZE_MB * 1024 * 1024:
+                    attachment_data.append((attachment.filename, await attachment.read(), attachment.content_type))
+        except Exception as e:
+            logger.warning("NetworkChat-Anhang konnte nicht gelesen werden: %s", e)
+            attachment_data = []
+
+        try:
+            await message.delete()
+        except (discord.Forbidden, discord.NotFound):
+            pass
+        successful, failed = await self.sender.send_network_message(message, key_hash, attachment_data)
+        logger.info("NetworkChat: %s | ✅ %s | ❌ %s", message.guild.name, successful, failed)
+
+    @networkchat.command(name="setup", description="Richtet einen privaten Netzwerkchat ein")
+    async def setup_networkchat(
+        self,
+        ctx: discord.ApplicationContext,
+        channel: discord.TextChannel = Option(discord.TextChannel, "Kanal für den Netzwerkchat", required=True),
+        network_key: str = Option(str, "Geheimer Schlüssel, der auf den Netzwerkservern identisch ist", required=True, max_length=100),
+    ):
+        if not ctx.author.guild_permissions.manage_guild:
+            await ctx.respond("❌ Du benötigst die **Server verwalten** Berechtigung!", ephemeral=True)
+            return
+        network_key = network_key.strip()
+        if len(network_key) < 16:
+            await ctx.respond("❌ Der geheime Netzwerkschlüssel muss mindestens 16 Zeichen lang sein.", ephemeral=True)
+            return
+        if channel.is_nsfw():
+            await ctx.respond("❌ NSFW-Kanäle können nicht als Netzwerkchat verwendet werden.", ephemeral=True)
+            return
+        perms = channel.permissions_for(ctx.guild.me)
+        missing = [label for allowed, label in (
+            (perms.send_messages, "Nachrichten senden"),
+            (perms.manage_messages, "Nachrichten verwalten"),
+            (perms.attach_files, "Dateien anhängen"),
+            (perms.manage_webhooks, "Webhooks verwalten"),
+        ) if not allowed]
+        if missing:
+            await ctx.respond("❌ Mir fehlen diese Rechte im Kanal:\n" + "\n".join(f"• {item}" for item in missing), ephemeral=True)
+            return
+        try:
+            await self.sender._get_network_webhook(channel)
+            key_hash = self.sender.network_key_hash(network_key)
+            if not await db.set_networkchat_channel(ctx.guild.id, channel.id, key_hash):
+                raise RuntimeError("NetworkChat konnte nicht gespeichert werden")
+            network_size = len(await db.get_networkchat_channels(key_hash))
+            await ctx.respond(
+                f"✅ Netzwerkchat ist in {channel.mention} aktiv. **{network_size}** Server nutzen denselben Schlüssel.\n"
+                "Der bisherige `/globalchat` bleibt davon getrennt und unverändert.",
+                ephemeral=True,
+            )
+        except Exception as e:
+            logger.error("NetworkChat-Setup fehlgeschlagen: %s", e, exc_info=True)
+            await ctx.respond("❌ Netzwerkchat konnte nicht eingerichtet werden.", ephemeral=True)
+
+    @networkchat.command(name="remove", description="Entfernt nur den privaten Netzwerkchat dieses Servers")
+    async def remove_networkchat(self, ctx: discord.ApplicationContext):
+        if not ctx.author.guild_permissions.manage_guild:
+            await ctx.respond("❌ Du benötigst die **Server verwalten** Berechtigung!", ephemeral=True)
+            return
+        if await db.remove_networkchat_channel(ctx.guild.id):
+            await ctx.respond("✅ Der Netzwerkchat wurde von diesem Server entfernt. `/globalchat` bleibt aktiv.", ephemeral=True)
+        else:
+            await ctx.respond("❌ Netzwerkchat konnte nicht entfernt werden.", ephemeral=True)
 
     @globalchat.command(name="setup", description="Richtet einen GlobalChat-Channel ein")
     async def setup_globalchat(

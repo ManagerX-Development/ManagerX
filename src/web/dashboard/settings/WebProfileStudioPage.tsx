@@ -21,6 +21,7 @@ import {
   RotateCcw,
   Save,
   Server,
+  Zap,
   Smartphone,
   Sparkles,
   Trash2,
@@ -36,6 +37,7 @@ import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Switch } from "../../components/ui/switch";
 import { ProfileBackground } from "../../components/webprofile/ProfileBackground";
+import DashboardHeaderActions from "../../components/layout/DashboardHeaderActions";
 import {
   ServerProfileCard,
   UserProfileCard,
@@ -52,12 +54,34 @@ import {
   WebProfileLink,
   WebServerCardData,
 } from "../../components/webprofile/webProfileCatalog";
+import ProfileExtrasEditor from "../../components/webprofile/ProfileExtrasEditor";
+import {
+  DEFAULT_EXTRAS,
+  ExtrasData,
+  ExtrasFrame,
+  ExtrasStack,
+  normalizeExtras,
+} from "../../components/webprofile/ProfileExtras";
 
 /* ────────────────────────────────────────────────────────────
    Konstanten & Defaults
    ──────────────────────────────────────────────────────────── */
 
-type StudioTab = "profile" | "background" | "badges" | "links" | "servers";
+type FeaturedPosition = "top" | "bottom" | "left" | "right";
+/** WebProfileData + Position der Showcase-Server-Karte */
+type StudioProfile = WebProfileData & {
+  featured_server_position?: FeaturedPosition;
+  extras?: ExtrasData;
+};
+
+const POSITIONS: { id: FeaturedPosition; label: string }[] = [
+  { id: "top", label: "Oben" },
+  { id: "bottom", label: "Unten" },
+  { id: "left", label: "Links" },
+  { id: "right", label: "Rechts" },
+];
+
+type StudioTab = "profile" | "background" | "extras" | "badges" | "links" | "servers";
 type BgEffect = "none" | "sparkles" | "snow" | "grid" | "ember";
 
 const MAX_BADGES = 8;
@@ -69,7 +93,9 @@ const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 const FIRST_PRESET = BACKGROUND_PRESETS[0];
 
-const DEFAULT_PROFILE: WebProfileData = {
+const DEFAULT_PROFILE: StudioProfile = {
+  featured_server_position: "bottom",
+  extras: DEFAULT_EXTRAS,
   user_id: "",
   handle: "",
   display_name: "",
@@ -125,65 +151,65 @@ const STYLE_KITS: {
   id: string;
   name: string;
   swatch: string;
-  patch: Partial<WebProfileData>;
+  patch: Partial<StudioProfile>;
 }[] = [
-    {
-      id: "aurora",
-      name: "Aurora",
-      swatch: "linear-gradient(135deg,#8b5cf6,#22d3ee)",
-      patch: {
-        accent_color: "#8b5cf6",
-        name_color_mode: "gradient",
-        name_color_primary: "#a78bfa",
-        name_color_secondary: "#67e8f9",
-        card_color: "#120f1f",
-        card_opacity: 70,
-        bg_effect: "sparkles",
-      },
+  {
+    id: "aurora",
+    name: "Aurora",
+    swatch: "linear-gradient(135deg,#8b5cf6,#22d3ee)",
+    patch: {
+      accent_color: "#8b5cf6",
+      name_color_mode: "gradient",
+      name_color_primary: "#a78bfa",
+      name_color_secondary: "#67e8f9",
+      card_color: "#120f1f",
+      card_opacity: 70,
+      bg_effect: "sparkles",
     },
-    {
-      id: "sunset",
-      name: "Sunset",
-      swatch: "linear-gradient(135deg,#fb7185,#fbbf24)",
-      patch: {
-        accent_color: "#fb7185",
-        name_color_mode: "gradient",
-        name_color_primary: "#fb7185",
-        name_color_secondary: "#fbbf24",
-        card_color: "#1f0f14",
-        card_opacity: 72,
-        bg_effect: "ember",
-      },
+  },
+  {
+    id: "sunset",
+    name: "Sunset",
+    swatch: "linear-gradient(135deg,#fb7185,#fbbf24)",
+    patch: {
+      accent_color: "#fb7185",
+      name_color_mode: "gradient",
+      name_color_primary: "#fb7185",
+      name_color_secondary: "#fbbf24",
+      card_color: "#1f0f14",
+      card_opacity: 72,
+      bg_effect: "ember",
     },
-    {
-      id: "mint",
-      name: "Mint",
-      swatch: "linear-gradient(135deg,#34d399,#38bdf8)",
-      patch: {
-        accent_color: "#34d399",
-        name_color_mode: "glow",
-        name_color_primary: "#6ee7b7",
-        name_color_secondary: "#38bdf8",
-        card_color: "#0b1815",
-        card_opacity: 76,
-        bg_effect: "grid",
-      },
+  },
+  {
+    id: "mint",
+    name: "Mint",
+    swatch: "linear-gradient(135deg,#34d399,#38bdf8)",
+    patch: {
+      accent_color: "#34d399",
+      name_color_mode: "glow",
+      name_color_primary: "#6ee7b7",
+      name_color_secondary: "#38bdf8",
+      card_color: "#0b1815",
+      card_opacity: 76,
+      bg_effect: "grid",
     },
-    {
-      id: "frost",
-      name: "Frost",
-      swatch: "linear-gradient(135deg,#e0f2fe,#818cf8)",
-      patch: {
-        accent_color: "#818cf8",
-        name_color_mode: "solid",
-        name_color_primary: "#e0f2fe",
-        name_color_secondary: "#818cf8",
-        card_color: "#0f1424",
-        card_opacity: 68,
-        bg_effect: "snow",
-      },
+  },
+  {
+    id: "frost",
+    name: "Frost",
+    swatch: "linear-gradient(135deg,#e0f2fe,#818cf8)",
+    patch: {
+      accent_color: "#818cf8",
+      name_color_mode: "solid",
+      name_color_primary: "#e0f2fe",
+      name_color_secondary: "#818cf8",
+      card_color: "#0f1424",
+      card_opacity: 68,
+      bg_effect: "snow",
     },
-  ];
+  },
+];
 
 /* ────────────────────────────────────────────────────────────
    Helfer
@@ -241,9 +267,10 @@ const slugify = (value: string) =>
 const isHttpUrl = (v: string) => /^https?:\/\/[^\s]+\.[^\s]+/i.test(v.trim());
 
 const chip = (active: boolean) =>
-  `px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${active
-    ? "sa-soft sa-border text-white"
-    : "bg-white/[0.03] border-white/10 text-white/60 hover:text-white hover:border-white/25"
+  `px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+    active
+      ? "sa-soft sa-border text-white"
+      : "bg-white/[0.03] border-white/10 text-white/60 hover:text-white hover:border-white/25"
   }`;
 
 const panel = "p-4 rounded-2xl bg-white/[0.035] border border-white/10";
@@ -314,8 +341,9 @@ function ColorField({
             setDraft(v.slice(0, 7));
             if (HEX_RE.test(v)) onChange(v.toLowerCase());
           }}
-          className={`bg-[#0e0f16] font-mono text-xs h-10 ${valid ? "border-white/10" : "border-rose-500/60"
-            }`}
+          className={`bg-[#0e0f16] font-mono text-xs h-10 ${
+            valid ? "border-white/10" : "border-rose-500/60"
+          }`}
         />
       </div>
     </Field>
@@ -587,10 +615,11 @@ function LinksEditor({
           {links.map((lnk, idx) => (
             <li
               key={lnk.id || idx}
-              className={`flex items-center justify-between gap-3 p-3 rounded-xl border ${editingId === lnk.id
+              className={`flex items-center justify-between gap-3 p-3 rounded-xl border ${
+                editingId === lnk.id
                   ? "sa-soft sa-border"
                   : "bg-white/[0.04] border-white/10"
-                }`}
+              }`}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
@@ -737,10 +766,11 @@ function BackgroundCustomizer({
                     card_color: preset.previewCardColor,
                   })
                 }
-                className={`rounded-2xl p-2 border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${active
+                className={`rounded-2xl p-2 border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                  active
                     ? "sa-soft sa-border"
                     : "border-white/10 bg-white/[0.03] hover:border-white/25"
-                  }`}
+                }`}
               >
                 <div
                   className="h-16 rounded-xl mb-2 border border-white/10"
@@ -853,7 +883,7 @@ function StudioPreview({
 }: {
   previewIsServer: boolean;
   editingServer: WebServerCardData | null;
-  profile: WebProfileData;
+  profile: StudioProfile;
   servers: WebServerCardData[];
   featuredServer: WebServerCardData | null;
 }) {
@@ -885,8 +915,9 @@ function StudioPreview({
               aria-label={d.label}
               aria-pressed={device === d.id}
               onClick={() => setDevice(d.id)}
-              className={`p-1.5 rounded-md transition-colors ${device === d.id ? "sa-solid" : "text-white/50 hover:text-white"
-                }`}
+              className={`p-1.5 rounded-md transition-colors ${
+                device === d.id ? "sa-solid" : "text-white/50 hover:text-white"
+              }`}
             >
               <d.icon className="w-3.5 h-3.5" />
             </button>
@@ -904,28 +935,56 @@ function StudioPreview({
           bgEffect={src.bg_effect}
         />
         <div
-          className={`relative z-10 w-full flex flex-col items-center gap-5 transition-[max-width] duration-300 ${device === "mobile" ? "max-w-[340px]" : "max-w-full"
-            }`}
+          className={`relative z-10 w-full flex flex-col items-center gap-5 transition-[max-width] duration-300 ${
+            device === "mobile" ? "max-w-[340px]" : "max-w-full"
+          }`}
         >
           {previewIsServer && editingServer ? (
             <ServerProfileCard server={editingServer} interactive={false} />
           ) : (
-            <>
-              <UserProfileCard
-                profile={profile}
-                myServers={servers.filter((s) => s.is_public)}
-                interactive={false}
-              />
-              {featuredServer && (
-                <div className="w-full flex flex-col items-center gap-2">
+            (() => {
+              const pos: FeaturedPosition = (profile as StudioProfile).featured_server_position ?? "bottom";
+              const horizontal = (pos === "left" || pos === "right") && device === "desktop";
+              const before = pos === "top" || pos === "left";
+              const featuredBlock = featuredServer && (
+                <div className="flex flex-col items-center gap-2 min-w-0">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/50 border border-white/10 text-[11px] font-medium text-white/60">
                     <Layers className="w-3 h-3" />
-                    Showcase-Karte neben dem Profil
+                    Showcase-Karte
                   </span>
                   <ServerProfileCard server={featuredServer} interactive={false} />
                 </div>
-              )}
-            </>
+              );
+              return (
+                <div
+                  className={`w-full flex items-center justify-center gap-5 ${
+                    horizontal ? "flex-row flex-wrap" : "flex-col"
+                  }`}
+                >
+                  {before && featuredBlock}
+                  <div className="flex flex-col items-center gap-4 min-w-0 max-w-full">
+                    <ExtrasFrame
+                      extras={profile.extras ?? DEFAULT_EXTRAS}
+                      accent={profile.accent_color}
+                      secondary={profile.name_color_secondary}
+                    >
+                  <UserProfileCard
+                    profile={profile}
+                    myServers={servers.filter((s) => s.is_public)}
+                    interactive={false}
+                  />
+                    </ExtrasFrame>
+                    <ExtrasStack
+                      extras={profile.extras ?? DEFAULT_EXTRAS}
+                      accent={profile.accent_color}
+                      views={profile.views}
+                      since={(profile as any).created_at}
+                    />
+                  </div>
+                  {!before && featuredBlock}
+                </div>
+              );
+            })()
           )}
         </div>
       </div>
@@ -942,6 +1001,7 @@ const TABS = [
   { id: "background", label: "Hintergrund", icon: ImageIcon },
   { id: "badges", label: "Badges", icon: Sparkles },
   { id: "links", label: "Links", icon: Link2 },
+  { id: "extras", label: "Extras", icon: Zap },
   { id: "servers", label: "Meine Server", icon: Server },
 ] as const;
 
@@ -955,7 +1015,7 @@ export default function WebProfileStudioPage() {
   const [uploading, setUploading] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  const [profile, setProfile] = useState<WebProfileData>(DEFAULT_PROFILE);
+  const [profile, setProfile] = useState<StudioProfile>(DEFAULT_PROFILE);
   const [savedSnapshot, setSavedSnapshot] = useState<string>(JSON.stringify(DEFAULT_PROFILE));
   const [earnedBadges, setEarnedBadges] = useState<string[]>([]);
   const [servers, setServers] = useState<WebServerCardData[]>([]);
@@ -966,7 +1026,7 @@ export default function WebProfileStudioPage() {
   const [savingServer, setSavingServer] = useState(false);
 
   const patchProfile = useCallback(
-    (patch: Partial<WebProfileData>) => setProfile((p) => ({ ...p, ...patch })),
+    (patch: Partial<StudioProfile>) => setProfile((p) => ({ ...p, ...patch })),
     []
   );
   const patchServer = useCallback(
@@ -995,8 +1055,11 @@ export default function WebProfileStudioPage() {
         if (!res.ok) throw new Error("Load failed");
         const json = await res.json();
         if (json.success) {
-          setProfile(json.profile);
-          setSavedSnapshot(JSON.stringify(json.profile));
+          {
+            const loaded = { ...json.profile, extras: normalizeExtras(json.profile.extras) };
+            setProfile(loaded);
+            setSavedSnapshot(JSON.stringify(loaded));
+          }
           setServers(json.servers || []);
           setEarnedBadges(json.earned_badges || []);
         }
@@ -1112,8 +1175,11 @@ export default function WebProfileStudioPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.detail || "Speichern fehlgeschlagen");
-      setProfile(json.profile);
-      setSavedSnapshot(JSON.stringify(json.profile));
+      {
+        const saved = { ...json.profile, extras: normalizeExtras(json.profile.extras) };
+        setProfile(saved);
+        setSavedSnapshot(JSON.stringify(saved));
+      }
       setEarnedBadges(json.earned_badges || earnedBadges);
       toast.success("Profil gespeichert");
     } catch (err: any) {
@@ -1199,7 +1265,7 @@ export default function WebProfileStudioPage() {
   };
 
   /* ── Strg/Cmd + S ── */
-  const saveRef = useRef<() => void>(() => { });
+  const saveRef = useRef<() => void>(() => {});
   saveRef.current = () => {
     if (tab === "servers" && editingServer) handleSaveServer();
     else handleSaveProfile();
@@ -1325,8 +1391,10 @@ export default function WebProfileStudioPage() {
             </div>
           </div>
 
-          {profile.exists && profile.handle && (
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <DashboardHeaderActions showServers={false} />
+            {profile.exists && profile.handle && (
+              <>
               <Link
                 to={`/u/${profile.handle}`}
                 className="inline-flex items-center gap-2 px-4 h-11 rounded-xl bg-white/5 hover:bg-white/10 text-white hover:text-white border border-white/10 text-xs font-semibold transition-colors"
@@ -1345,8 +1413,9 @@ export default function WebProfileStudioPage() {
               >
                 <Copy className="w-4 h-4" />
               </Button>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </header>
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
@@ -1364,10 +1433,11 @@ export default function WebProfileStudioPage() {
                   role="tab"
                   aria-selected={tab === t.id}
                   onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${tab === t.id
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                    tab === t.id
                       ? "sa-solid shadow-md"
                       : "text-white/60 hover:text-white hover:bg-white/5 hover:bg-white/10 text-white hover:text-white"
-                    }`}
+                  }`}
                 >
                   <t.icon className="w-3.5 h-3.5" />
                   <span>{t.label}</span>
@@ -1412,8 +1482,9 @@ export default function WebProfileStudioPage() {
                       hint="Deine Adresse: /u/dein-handle"
                     >
                       <div
-                        className={`flex items-center rounded-xl bg-[#0e0f16] border px-3 focus-within:ring-2 focus-within:ring-white/60 ${showErr("handle") ? "border-rose-500/60" : "border-white/10"
-                          }`}
+                        className={`flex items-center rounded-xl bg-[#0e0f16] border px-3 focus-within:ring-2 focus-within:ring-white/60 ${
+                          showErr("handle") ? "border-rose-500/60" : "border-white/10"
+                        }`}
                       >
                         <span className="text-white/40 text-sm mr-1">@</span>
                         <input
@@ -1437,8 +1508,9 @@ export default function WebProfileStudioPage() {
                         maxLength={32}
                         onChange={(e) => patchProfile({ display_name: e.target.value })}
                         placeholder="Dein Name"
-                        className={`bg-[#0e0f16] h-10 ${showErr("display_name") ? "border-rose-500/60" : "border-white/10"
-                          }`}
+                        className={`bg-[#0e0f16] h-10 ${
+                          showErr("display_name") ? "border-rose-500/60" : "border-white/10"
+                        }`}
                       />
                     </Field>
                   </div>
@@ -1572,10 +1644,10 @@ export default function WebProfileStudioPage() {
                     />
                     <div className="sm:pt-1">
                       <Range
-                        label="Deckkraft"
+                        label="Deckkraft (0 % = durchsichtig)"
                         value={profile.card_opacity}
-                        min={20}
-                        max={95}
+                        min={0}
+                        max={100}
                         unit="%"
                         onChange={(n) => patchProfile({ card_opacity: n })}
                       />
@@ -1601,6 +1673,27 @@ export default function WebProfileStudioPage() {
                           </option>
                         ))}
                       </select>
+                      {profile.featured_server_slug && (
+                        <div className="mt-3">
+                          <p className="text-[11px] text-white/50 mb-1.5">Position der Karte</p>
+                          <div className="flex flex-wrap gap-2" role="group" aria-label="Position der Server-Karte">
+                            {POSITIONS.map((o) => {
+                              const active = (profile.featured_server_position ?? "bottom") === o.id;
+                              return (
+                                <button
+                                  key={o.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => patchProfile({ featured_server_position: o.id })}
+                                  className={chip(active)}
+                                >
+                                  {o.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </Field>
                     <div className="flex items-center justify-between gap-4">
                       <div>
@@ -1627,7 +1720,7 @@ export default function WebProfileStudioPage() {
                   bgBlur={profile.bg_blur}
                   bgDarken={profile.bg_darken}
                   bgEffect={profile.bg_effect}
-                  onChange={(patch) => patchProfile(patch as Partial<WebProfileData>)}
+                  onChange={(patch) => patchProfile(patch as Partial<StudioProfile>)}
                   onUploadFile={uploadImage}
                   uploading={uploading}
                 />
@@ -1712,12 +1805,13 @@ export default function WebProfileStudioPage() {
                                 disabled={!unlocked}
                                 aria-pressed={selected}
                                 onClick={() => unlocked && toggleProfileBadge(b.id)}
-                                className={`flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${!unlocked
+                                className={`flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+                                  !unlocked
                                     ? "bg-white/[0.015] border-white/5 opacity-50 cursor-not-allowed"
                                     : selected
                                       ? "sa-soft sa-border text-white"
                                       : "bg-white/[0.03] border-white/10 hover:border-white/25"
-                                  }`}
+                                }`}
                               >
                                 <div className="flex items-center gap-3 min-w-0">
                                   <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
@@ -1746,6 +1840,13 @@ export default function WebProfileStudioPage() {
               )}
 
               {/* ───── Links ───── */}
+              {tab === "extras" && (
+                <ProfileExtrasEditor
+                  extras={profile.extras ?? DEFAULT_EXTRAS}
+                  onChange={(next) => patchProfile({ extras: next })}
+                />
+              )}
+
               {tab === "links" && (
                 <LinksEditor
                   links={profile.links}
@@ -1924,8 +2025,9 @@ export default function WebProfileStudioPage() {
                           hint="Nur a–z, 0–9, - und _"
                         >
                           <div
-                            className={`flex items-center rounded-xl bg-[#0e0f16] border px-3 focus-within:ring-2 focus-within:ring-white/60 ${showSrvErr("slug") ? "border-rose-500/60" : "border-white/10"
-                              }`}
+                            className={`flex items-center rounded-xl bg-[#0e0f16] border px-3 focus-within:ring-2 focus-within:ring-white/60 ${
+                              showSrvErr("slug") ? "border-rose-500/60" : "border-white/10"
+                            }`}
                           >
                             <span className="text-white/40 text-xs mr-1">/s/</span>
                             <input
@@ -1949,8 +2051,9 @@ export default function WebProfileStudioPage() {
                             maxLength={48}
                             onChange={(e) => patchServer({ name: e.target.value })}
                             placeholder="Mein Discord-Server"
-                            className={`bg-[#0e0f16] h-10 ${showSrvErr("name") ? "border-rose-500/60" : "border-white/10"
-                              }`}
+                            className={`bg-[#0e0f16] h-10 ${
+                              showSrvErr("name") ? "border-rose-500/60" : "border-white/10"
+                            }`}
                           />
                         </Field>
                       </div>
@@ -2042,12 +2145,13 @@ export default function WebProfileStudioPage() {
                                       : [...editingServer.badges, b.id],
                                   });
                                 }}
-                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border ${!allowed
+                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                                  !allowed
                                     ? "opacity-40 cursor-not-allowed border-white/5"
                                     : selected
                                       ? "sa-soft sa-border text-white"
                                       : "bg-white/[0.03] border-white/10 text-white/65 hover:border-white/25"
-                                  }`}
+                                }`}
                               >
                                 <BadgeGlyph id={b.id} color={b.color} />
                                 <span>{b.label}</span>
@@ -2080,10 +2184,10 @@ export default function WebProfileStudioPage() {
                         />
                         <div className="sm:pt-1">
                           <Range
-                            label="Deckkraft"
+                            label="Deckkraft (0 % = durchsichtig)"
                             value={editingServer.card_opacity}
-                            min={20}
-                            max={95}
+                            min={0}
+                            max={100}
                             unit="%"
                             onChange={(n) => patchServer({ card_opacity: n })}
                           />
@@ -2150,8 +2254,9 @@ export default function WebProfileStudioPage() {
 
       {/* Speicherleiste */}
       <div
-        className={`fixed inset-x-0 bottom-0 z-30 transition-transform duration-300 motion-reduce:transition-none ${dirty ? "translate-y-0" : "translate-y-full"
-          }`}
+        className={`fixed inset-x-0 bottom-0 z-30 transition-transform duration-300 motion-reduce:transition-none ${
+          dirty ? "translate-y-0" : "translate-y-full"
+        }`}
         aria-hidden={!dirty}
       >
         <div className="max-w-3xl mx-auto m-4 flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#14151d]/95 backdrop-blur border border-white/15 shadow-2xl">

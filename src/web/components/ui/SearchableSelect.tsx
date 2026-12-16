@@ -59,7 +59,7 @@ export function SearchableSelect({
                     aria-expanded={open}
                     disabled={disabled}
                     className={cn(
-                        "w-full justify-between bg-white/5 border-white/10 hover:bg-white/10 hover:border-primary/50 text-white rounded-xl h-12 px-4 transition-all",
+                        "w-full justify-between bg-[#0b0d12] border-white/[0.08] hover:bg-white/[0.04] hover:border-white/[0.14] text-white rounded-lg h-11 px-3.5 transition-colors focus-visible:ring-white/15 focus-visible:ring-offset-0",
                         className
                     )}
                 >
@@ -89,11 +89,11 @@ export function SearchableSelect({
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-[#1a1c1e] border-white/10 shadow-2xl rounded-2xl overflow-hidden">
-                <Command className="bg-transparent">
-                    <CommandInput placeholder={`${placeholder} suchen...`} className="h-12 border-none focus:ring-0" />
-                    <CommandList className="max-h-64 scrollbar-thin scrollbar-thumb-white/10">
-                        <CommandEmpty className="py-6 text-center text-sm text-muted-foreground">{emptyText}</CommandEmpty>
+            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-[#0b0d12] border-white/[0.08] shadow-xl shadow-black/30 rounded-xl overflow-hidden">
+                <Command className="bg-transparent [&_[cmdk-input-wrapper]]:border-white/[0.07] [&_[cmdk-input-wrapper]_svg]:text-white/35 [&_[cmdk-input]]:text-white/90 [&_[cmdk-input]]:placeholder:text-white/35">
+                    <CommandInput placeholder={`${placeholder} suchen...`} className="h-11 border-none focus:ring-0" />
+                    <CommandList className="max-h-64 scrollbar-hidden">
+                        <CommandEmpty className="py-6 text-center text-sm text-white/40">{emptyText}</CommandEmpty>
                         <CommandGroup>
                             {options.map((option) => (
                                 <CommandItem
@@ -109,7 +109,7 @@ export function SearchableSelect({
                                         onChange(option.id === value ? "" : option.id);
                                         setOpen(false);
                                     }}
-                                    className="flex items-center gap-2 px-4 py-3 cursor-pointer hover:bg-primary/10 aria-selected:bg-primary/20 transition-colors"
+                                    className="flex items-center gap-2 px-3.5 py-2.5 rounded-lg mx-1 cursor-pointer hover:bg-white/[0.04] aria-selected:bg-white/[0.07] aria-selected:text-white transition-colors"
                                 >
                                     <Check
                                         className={cn(
@@ -126,14 +126,14 @@ export function SearchableSelect({
                                             style={{ backgroundColor: (option.color && option.color !== "#000000") ? option.color : "#99aab5" }}
                                         />
                                     )}
-                                    <span className="min-w-0 flex-1 truncate text-white/90">{option.name}</span>
+                                    <span className="min-w-0 flex-1 truncate text-white/85">{option.name}</span>
                                     {option.category_name && (
-                                        <span className="max-w-24 truncate text-[10px] text-muted-foreground">
+                                        <span className="max-w-24 truncate text-[10px] text-white/35">
                                             {option.category_name}
                                         </span>
                                     )}
                                     {option.type && (
-                                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                                        <span className="shrink-0 text-[10px] text-white/35">
                                             {option.type}
                                         </span>
                                     )}

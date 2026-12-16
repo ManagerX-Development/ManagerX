@@ -1,6 +1,19 @@
 # ManagerX Configuration
 # ======================
 
+# Runtime-Modus. Zwischen "production" und "test" wechseln.
+# Optional kann MANAGERX_ENVIRONMENT beim Start diesen Wert übersteuern.
+runtime:
+  environment: test
+  profiles:
+    production: {}
+    test:
+      bot:
+        name: "ManagerX [TEST]"
+        status_text: "ManagerX Testumgebung v{version}"
+      api:
+        localhost_bypass: true
+
 # Bot Basics
 bot:
   enabled: true
@@ -34,7 +47,7 @@ api:
   port: 8040
   log_level: "error"
   cors_origins: ["*"]
-  localhost_bypass: true # set on true for localhost testing, on false for production (will need token).
+  localhost_bypass: false # In production deaktiviert; im Testprofil aktiviert.
 
 # Translation Settings
 translation:
@@ -130,6 +143,7 @@ features:
     management:
       autodelete: true
       autorole: true
+      captcha_verification: true
       database_backup: true
       tickets: true
     guild:
@@ -147,6 +161,7 @@ features:
       serverinfo: true
       usermanagemt: true
     moderation:
+      antiraid: true
       antispam: true
       moderation: true
       notes: true

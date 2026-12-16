@@ -28,6 +28,10 @@ class SpamDB(MariaConnector):
                         max_messages INT DEFAULT 5,
                         time_frame INT DEFAULT 10,
                         log_channel_id BIGINT,
+                        duplicate_limit INT NOT NULL DEFAULT 3,
+                        mention_limit INT NOT NULL DEFAULT 5,
+                        timeout_seconds INT NOT NULL DEFAULT 300,
+                        delete_messages BOOLEAN NOT NULL DEFAULT TRUE,
                         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
                     )
@@ -44,6 +48,21 @@ class SpamDB(MariaConnector):
                         INDEX idx_spam_logs_user_ts (user_id, timestamp)
                     )
                 ''')
+                if MariaConnector._backend == "sqlite":
+                    await cur.execute("PRAGMA table_info(spam_settings)")
+                    columns = {row[1] for row in await cur.fetchall()}
+                else:
+                    await cur.execute("SHOW COLUMNS FROM spam_settings")
+                    columns = {row[0] for row in await cur.fetchall()}
+                migrations = {
+                    "duplicate_limit": "INT NOT NULL DEFAULT 3",
+                    "mention_limit": "INT NOT NULL DEFAULT 5",
+                    "timeout_seconds": "INT NOT NULL DEFAULT 300",
+                    "delete_messages": "BOOLEAN NOT NULL DEFAULT TRUE",
+                }
+                for column, definition in migrations.items():
+                    if column not in columns:
+                        await cur.execute(f"ALTER TABLE spam_settings ADD COLUMN {column} {definition}")
                 await cur.execute('''
                     CREATE TABLE IF NOT EXISTS spam_whitelist (
                         id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -62,22 +81,38 @@ class SpamDB(MariaConnector):
     # Settings
     # ------------------------------------------------------------------
 
-    async def set_spam_settings(self, guild_id: int, max_messages: int = 5,
-                                time_frame: int = 10, log_channel_id: Optional[int] = None) -> bool:
+    async def set_spam_settings(
+        self,
+        guild_id: int,
+        max_messages: int = 5,
+        time_frame: int = 10,
+        log_channel_id: Optional[int] = None,
+        duplicate_limit: int = 3,
+        mention_limit: int = 5,
+        timeout_seconds: int = 300,
+        delete_messages: bool = True,
+    ) -> bool:
         await self.ensure_connection()
-        if max_messages <= 0 or time_frame <= 0:
-            raise SpamDBError("max_messages and time_frame must be positive integers")
+        if max_messages <= 0 or time_frame <= 0 or duplicate_limit < 0 or mention_limit < 0 or timeout_seconds < 0:
+            raise SpamDBError("Spam-Einstellungen enthalten ungültige Grenzwerte")
 
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute('''
-                    INSERT INTO spam_settings (guild_id, max_messages, time_frame, log_channel_id)
-                    VALUES (%s, %s, %s, %s)
+                    INSERT INTO spam_settings (
+                        guild_id, max_messages, time_frame, log_channel_id,
+                        duplicate_limit, mention_limit, timeout_seconds, delete_messages
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     ON DUPLICATE KEY UPDATE
                         max_messages = VALUES(max_messages),
                         time_frame = VALUES(time_frame),
-                        log_channel_id = VALUES(log_channel_id)
-                ''', (guild_id, max_messages, time_frame, log_channel_id))
+                        log_channel_id = VALUES(log_channel_id),
+                        duplicate_limit = VALUES(duplicate_limit),
+                        mention_limit = VALUES(mention_limit),
+                        timeout_seconds = VALUES(timeout_seconds),
+                        delete_messages = VALUES(delete_messages)
+                ''', (guild_id, max_messages, time_frame, log_channel_id,
+                      duplicate_limit, mention_limit, timeout_seconds, delete_messages))
             await conn.commit()
         return True
 
@@ -107,9 +142,19 @@ class SpamDB(MariaConnector):
         async with self.pool.acquire() as conn:
             async with conn.cursor(aiomysql.DictCursor) as cur:
                 await cur.execute(
-                    'SELECT max_messages, time_frame, log_channel_id, created_at, updated_at '
+                    'SELECT max_messages, time_frame, log_channel_id, duplicate_limit, mention_limit, '
+                    'timeout_seconds, delete_messages, created_at, updated_at '
                     'FROM spam_settings WHERE guild_id = %s', (guild_id,))
                 return await cur.fetchone()
+
+    async def disable_spam_settings(self, guild_id: int) -> bool:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute("DELETE FROM spam_settings WHERE guild_id = %s", (guild_id,))
+                changed = cur.rowcount > 0
+            await conn.commit()
+        return changed
 
     async def get_log_channel(self, guild_id: int) -> Optional[int]:
         await self.ensure_connection()

@@ -35,6 +35,10 @@ class AntiSpamSettingsUpdate(BaseModel):
     log_channel_id: Optional[Union[str, int]] = None
     max_messages: Optional[int] = 5
     time_frame: Optional[int] = 10
+    duplicate_limit: Optional[int] = 3
+    mention_limit: Optional[int] = 5
+    timeout_seconds: Optional[int] = 300
+    delete_messages: bool = True
 
 class GlobalChatSettingsUpdate(BaseModel):
     channel_id: Optional[Union[str, int]] = None

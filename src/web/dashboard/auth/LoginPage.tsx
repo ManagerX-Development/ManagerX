@@ -35,7 +35,7 @@ export default function LoginPage() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
-    const { login } = useAuth();
+    const { login, isAuthenticated, loading: authLoading } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -45,6 +45,12 @@ export default function LoginPage() {
             setShowAdminLogin(true);
         }
     }, [location]);
+
+    useEffect(() => {
+        if (!authLoading && isAuthenticated) {
+            navigate(location.search.includes("admin=true") ? "/dash/admin" : "/dash/guilds", { replace: true });
+        }
+    }, [authLoading, isAuthenticated, location.search, navigate]);
 
     const handleDiscordLogin = async () => {
         try {

@@ -38,11 +38,13 @@ class MariaConnector:
         ).expanduser()
         if not self.sqlite_path.is_absolute():
             self.sqlite_path = (env_path.parent.parent / self.sqlite_path).resolve()
-        self.host = os.getenv("DB_HOST", "127.0.0.1")
+        # Hosting panels and Windows-written env files can leave a trailing CR/LF.
+        # Strip it so DNS receives the hostname itself, not e.g. "db.example\r".
+        self.host = (os.getenv("DB_HOST") or "127.0.0.1").strip()
         self.user = os.getenv("DB_USER")
         self.password = os.getenv("DB_PASSWORD")
         self.database = os.getenv("DB_NAME")
-        self.port = int(os.getenv("DB_PORT", 3306))
+        self.port = int(os.getenv("DB_PORT", "3306").strip())
 
     @property
     def pool(self):

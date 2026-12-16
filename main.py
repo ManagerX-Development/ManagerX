@@ -93,6 +93,7 @@ import discord
 from discord.ext import commands
 from colorama import Fore, Style, init as colorama_init
 from dotenv import load_dotenv
+import yaml
 import ezcord
 from ezcord import CogLog
 from fastapi import FastAPI, Response
@@ -111,7 +112,22 @@ from logger import logger
 # =============================================================================
 # SETUP & CONFIG
 # =============================================================================
-load_dotenv(dotenv_path=BASEDIR / 'config' / '.env')
+CONFIG_PATH = BASEDIR / 'config' / 'config.yaml'
+with open(CONFIG_PATH, 'r', encoding='utf-8') as config_file:
+    startup_config = yaml.safe_load(config_file) or {}
+runtime_config = startup_config.get('runtime', {})
+environment = os.environ.get(
+    'MANAGERX_ENVIRONMENT',
+    runtime_config.get('environment', 'production'),
+)
+if not isinstance(environment, str) or environment.strip().lower() not in ('production', 'test'):
+    raise RuntimeError("MANAGERX_ENVIRONMENT/runtime.environment muss 'production' oder 'test' sein.")
+environment = environment.strip().lower()
+os.environ['MANAGERX_ENVIRONMENT'] = environment
+env_path = BASEDIR / 'config' / f'.env.{environment}'
+if not env_path.is_file():
+    raise FileNotFoundError(f"Umgebungsdatei fehlt: {env_path}")
+load_dotenv(dotenv_path=env_path)
 
 # Lokale Module aus src/bot/core
 from src.bot.core.config import ConfigLoader, BotConfig
@@ -280,20 +296,27 @@ def ensure_web_build() -> None:
                 if (
                     not parts
                     or member_path.is_absolute()
-                    or parts[0] != "build"
                     or ".." in parts
                     or any(":" in part for part in parts)
                 ):
                     raise RuntimeError(f"Ungültiger Dateipfad im Dashboard-Archiv: {member.filename}")
+                # Dashboard archives are commonly packaged with build contents
+                # at the ZIP root; older archives may contain a leading build/.
+                if parts[0] == "build":
+                    parts = parts[1:]
+                    if not parts and normalized_name.rstrip("/") == "build":
+                        continue
+                if not parts:
+                    raise RuntimeError(f"Ungültiger Dateipfad im Dashboard-Archiv: {member.filename}")
                 if stat.S_ISLNK(member.external_attr >> 16):
                     raise RuntimeError(f"Symlinks sind im Dashboard-Archiv nicht erlaubt: {member.filename}")
-                target = BASEDIR.joinpath(*parts).resolve()
+                target = build_root.joinpath(*parts).resolve()
                 if not target.is_relative_to(build_root):
                     raise RuntimeError(f"Dateipfad liegt außerhalb des Dashboard-Builds: {member.filename}")
                 member.filename = "/".join(parts) + ("/" if normalized_name.endswith("/") else "")
                 members.append(member)
 
-            archive.extractall(BASEDIR, members=members)
+            archive.extractall(_web_build_dir, members=members)
         index_file.touch()
         logger.info("API", f"Dashboard-Build aus {archive_path} bereitgestellt")
 

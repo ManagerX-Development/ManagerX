@@ -20,6 +20,9 @@ import {
     Brain,
     Radio,
     Trophy,
+    AtSign,
+    RefreshCw,
+    ShieldCheck,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import OverviewCharts from "./OverviewCharts";
@@ -46,6 +49,10 @@ const moduleCatalog = [
     { id: "autoresponder", key: "auto_responder", name: "Auto-Responder", description: "Automatische Antworten auf Keywords", icon: Brain },
     { id: "newssync", key: "news_sync", name: "News-Sync", description: "Ankündigungen zwischen Kanälen spiegeln", icon: Radio },
     { id: "applications", key: "applications", name: "Bewerbungen", description: "Bewerbungsfragen und Eingänge", icon: ClipboardList },
+    { id: "nametag", key: "nametag", name: "Nametag", description: "Spitznamen anhand der höchsten Rolle setzen", icon: AtSign },
+    { id: "role-sync", key: "role_sync", name: "Role Sync", description: "Zugehörige Rollen automatisch synchronisieren", icon: RefreshCw },
+    { id: "verification", key: "captcha_verification", name: "Verifizierung", description: "Mitglieder per Captcha freischalten", icon: ShieldCheck },
+    { id: "antiraid", key: "anti_raid", name: "Anti-Raid", description: "Ungewöhnliche Beitrittswellen erkennen", icon: ShieldAlert },
 ];
 
 export default function OverviewSettings({ guildId, initialStats, settings, onOpenModule }: OverviewSettingsProps) {
@@ -104,19 +111,19 @@ export default function OverviewSettings({ guildId, initialStats, settings, onOp
             <motion.section
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="relative overflow-hidden rounded-[2rem] border border-white/[0.08] bg-[linear-gradient(135deg,rgba(220,38,38,0.16),rgba(255,255,255,0.025)_55%,rgba(255,255,255,0.01))] p-6 sm:p-8"
+                className="relative overflow-hidden rounded-3xl border border-white/[0.09] bg-[linear-gradient(120deg,rgba(255,255,255,0.055),rgba(255,255,255,0.018)_58%,rgba(220,38,38,0.07))] p-6 sm:p-8"
             >
-                <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-primary/20 blur-[90px]" />
+                <div className="pointer-events-none absolute -right-16 -top-28 h-64 w-64 rounded-full bg-primary/[0.12] blur-[90px]" />
                 <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/[0.08] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
+                        <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/[0.07] px-3 py-1.5 text-[11px] font-medium text-emerald-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                             System aktiv
                         </div>
-                        <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">Server-Dashboard</h1>
-                        <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/45">Aktivität, Module und Konfiguration übersichtlich an einem Ort.</p>
+                        <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-[2.1rem]">Dein Server auf einen Blick</h1>
+                        <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/55">Aktivität, Mitglieder und Einstellungen übersichtlich an einem Ort.</p>
                     </div>
-                    <Badge variant="outline" className="w-fit rounded-full border-primary/20 bg-primary/10 px-4 py-2 text-primary">
+                    <Badge variant="outline" className="w-fit rounded-full border-white/10 bg-white/[0.045] px-4 py-2 text-white/75">
                         {activeModuleCount} / {moduleCatalog.length} Module aktiv
                     </Badge>
                 </div>
@@ -154,7 +161,7 @@ export default function OverviewSettings({ guildId, initialStats, settings, onOp
             </div>
 
             <div className="grid grid-cols-1 gap-6">
-                <Card className="glass border-white/10 shadow-2xl rounded-[2.5rem] overflow-hidden">
+                <Card className="glass border-white/[0.09] shadow-xl shadow-black/10 rounded-3xl overflow-hidden">
                     <CardHeader className="flex flex-row items-center justify-between">
                         <div className="space-y-1">
                             <CardTitle className="flex items-center gap-2">
@@ -169,7 +176,7 @@ export default function OverviewSettings({ guildId, initialStats, settings, onOp
                     <CardContent>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                              <div className="space-y-6">
-                                 <div className="p-5 rounded-3xl bg-white/5 border border-white/10">
+                                 <div className="p-5 rounded-2xl bg-white/[0.025] border border-white/[0.07]">
                                      <OverviewCharts data={messageData} type="messages" color="#DC2626" />
                                      <p className="text-center text-[10px] font-bold uppercase tracking-widest text-muted-foreground mt-4">Nachrichten Volumen (7 Tage)</p>
                                  </div>
@@ -253,9 +260,8 @@ const StatCard = ({
     <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-3xl border border-white/5 bg-white/[0.03] p-6 backdrop-blur-xl transition-all group hover:bg-white/[0.05]"
+        className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.03] p-5 backdrop-blur-xl transition-colors group hover:bg-white/[0.045] hover:border-white/[0.13]"
     >
-        <div className={`absolute right-0 top-0 h-24 w-24 translate-x-8 -translate-y-8 rounded-full ${tone.glow} blur-[60px] opacity-0 transition-opacity group-hover:opacity-100`} />
         <div className="mb-4 flex items-start justify-between">
             <div className={`rounded-2xl border p-3 ${tone.icon}`}>
                 <Icon className="h-6 w-6" />
@@ -300,11 +306,11 @@ const ModuleCard = ({
     <button
         type="button"
         onClick={onClick}
-        className="group rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-left transition hover:border-primary/40 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="group rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5 text-left transition-colors hover:border-white/[0.16] hover:bg-white/[0.045] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
         <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-                <div className="rounded-xl border border-primary/20 bg-primary/10 p-2 text-primary">
+                <div className="rounded-xl border border-white/[0.09] bg-white/[0.045] p-2 text-white/75 group-hover:border-primary/20 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
                     <Icon className="h-5 w-5" />
                 </div>
                 <div>

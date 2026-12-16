@@ -18,17 +18,45 @@ logger = logging.getLogger(__name__)
 
 
 class TicketPanelView(discord.ui.View):
-    def __init__(self, cog):
+    """Panel mit Kategorie-Dropdown (persistent)."""
+
+    def __init__(self, cog, categories=None):
         super().__init__(timeout=None)
         self.cog = cog
 
-    @discord.ui.button(
-        label="Ticket erstellen",
-        style=discord.ButtonStyle.primary,
-        emoji="🎫",
-        custom_id="managerx_tickets:create",
-    )
-    async def create_ticket(self, button: discord.ui.Button, interaction: discord.Interaction):
+        if categories:
+            options = [
+                discord.SelectOption(
+                    label=category["name"][:100],
+                    value=str(category["id"]),
+                    description=(category["description"] or "")[:100] or None,
+                )
+                for category in categories[:25]
+            ]
+        else:
+            # Platzhalter für die persistente Registrierung beim Start
+            options = [discord.SelectOption(label="Kategorien", value="0")]
+
+        select = discord.ui.Select(
+            placeholder="Wähle eine Kategorie ...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id="managerx_tickets:category",
+        )
+        select.callback = self.select_category
+        self.add_item(select)
+
+    async def _reset_panel(self, interaction: discord.Interaction):
+        """Setzt die Auswahl im Panel zurück und aktualisiert die Optionen."""
+        try:
+            categories = await self.cog.db.get_categories(interaction.guild.id)
+            if categories and interaction.message is not None:
+                await interaction.message.edit(view=TicketPanelView(self.cog, categories))
+        except Exception:
+            logger.warning("Ticket-Panel konnte nicht zurückgesetzt werden.", exc_info=True)
+
+    async def select_category(self, interaction: discord.Interaction):
         if interaction.guild is None:
             return await interaction.response.send_message(
                 "Tickets können nur auf einem Server erstellt werden.",
@@ -36,78 +64,47 @@ class TicketPanelView(discord.ui.View):
             )
 
         try:
+            category_id = int(interaction.data["values"][0])
             categories = await self.cog.db.get_categories(interaction.guild.id)
-            if not categories:
-                return await interaction.response.send_message(
-                    "Es sind noch keine Ticket-Kategorien eingerichtet.",
-                    ephemeral=True,
-                )
-            await interaction.response.send_message(
-                "Wähle bitte eine Kategorie:",
-                view=TicketCategoryView(self.cog, categories),
-                ephemeral=True,
-            )
         except Exception:
             logger.exception("Ticket-Kategorien konnten nicht geladen werden.")
-            if interaction.response.is_done():
-                await interaction.followup.send(
-                    "Die Ticket-Kategorien konnten gerade nicht geladen werden.",
-                    ephemeral=True,
-                )
-            else:
-                await interaction.response.send_message(
-                    "Die Ticket-Kategorien konnten gerade nicht geladen werden.",
-                    ephemeral=True,
-                )
-
-
-class TicketCategoryView(discord.ui.View):
-    def __init__(self, cog, categories):
-        super().__init__(timeout=180)
-        self.cog = cog
-        self.categories = {int(category["id"]): category for category in categories}
-        options = [
-            discord.SelectOption(
-                label=category["name"][:100],
-                value=str(category["id"]),
-                description=category["description"][:100] or None,
-            )
-            for category in categories[:25]
-        ]
-        select = discord.ui.Select(
-            placeholder="Ticket-Kategorie auswählen",
-            min_values=1,
-            max_values=1,
-            options=options,
-        )
-        select.callback = self.select_category
-        self.add_item(select)
-
-    async def select_category(self, interaction: discord.Interaction):
-        category_id = int(interaction.data["values"][0])
-        category = self.categories.get(category_id)
-        if category is None:
             return await interaction.response.send_message(
+                "Die Ticket-Kategorien konnten gerade nicht geladen werden.",
+                ephemeral=True,
+            )
+
+        category = next(
+            (item for item in categories if int(item["id"]) == category_id),
+            None,
+        )
+        if category is None:
+            await interaction.response.send_message(
                 "Diese Ticket-Kategorie ist nicht mehr verfügbar.",
                 ephemeral=True,
             )
+            await self._reset_panel(interaction)
+            return
 
         try:
             questions = json.loads(category["questions"])
         except (TypeError, json.JSONDecodeError):
             logger.exception("Ungültige Fragen für Ticket-Kategorie %s.", category_id)
-            return await interaction.response.send_message(
+            await interaction.response.send_message(
                 "Die Fragen dieser Kategorie konnten nicht geladen werden.",
                 ephemeral=True,
             )
+            await self._reset_panel(interaction)
+            return
 
         if questions:
             await interaction.response.send_modal(
                 TicketIntakeModal(self.cog, category, questions)
             )
+            await self._reset_panel(interaction)
             return
 
         await interaction.response.defer(ephemeral=True)
+        await self._reset_panel(interaction)
         await self.cog.open_ticket(interaction, category, [])
 
 
@@ -456,7 +453,11 @@ class TicketSystem(ezcord.Cog):
             logger.exception("Ticket-Kategorie konnte nicht gespeichert werden.")
             return await ctx.respond("Die Kategorie konnte nicht gespeichert werden.", ephemeral=True)
 
-        await ctx.respond(f"✅ Ticket-Kategorie **{name.strip()}** wurde hinzugefügt.", ephemeral=True)
+        await ctx.respond(
+            f"✅ Ticket-Kategorie **{name.strip()}** wurde hinzugefügt.\n"
+            "Poste das Panel mit `/tickets panel` neu, damit sie im Dropdown erscheint.",
+            ephemeral=True,
+        )
 
     @tickets.command(name="remove-category", description="Deaktiviert eine Ticket-Kategorie anhand ihres Namens.")
     async def remove_category(
@@ -842,7 +843,7 @@ class TicketSystem(ezcord.Cog):
         embed.add_field(name="Ø Bearbeitungszeit", value=average, inline=False)
         await ctx.respond(embed=embed, ephemeral=True)
 
-    @tickets.command(name="panel", description="Postet das Ticket-Erstellungs-Panel in diesem Kanal.")
+    @tickets.command(name="panel", description="Postet das Ticket-Panel mit Kategorie-Dropdown in diesem Kanal.")
     async def post_panel(self, ctx: discord.ApplicationContext):
         if not await self._require_manager(ctx):
             return
@@ -855,9 +856,9 @@ class TicketSystem(ezcord.Cog):
 
         embed = discord.Embed(
             title=settings.get("panel_title") or "Support-Ticket",
-            description=settings.get("panel_description") if settings.get("panel_description") is not None else (
-                "Erstelle über den Button ein privates Ticket. "
-                "Wähle anschließend den passenden Bereich aus."
+            description=settings.get("panel_description") or (
+                "Wähle unten im Dropdown den passenden Bereich aus, "
+                "um ein privates Ticket zu erstellen."
             ),
             color=discord.Color(int((settings.get("panel_color") or "#5865F2").lstrip("#"), 16)),
         )
@@ -867,7 +868,7 @@ class TicketSystem(ezcord.Cog):
             website_url = BotConfig.links.get("website", "").rstrip("/") + "/"
             embed.set_image(url=urljoin(website_url, banner_url.lstrip("/")))
         try:
-            await ctx.channel.send(embed=embed, view=TicketPanelView(self))
+            await ctx.channel.send(embed=embed, view=TicketPanelView(self, categories))
         except (discord.Forbidden, discord.HTTPException):
             logger.exception("Ticket-Panel konnte nicht gepostet werden.")
             return await ctx.respond("Das Panel konnte in diesem Kanal nicht gepostet werden.", ephemeral=True)
@@ -914,7 +915,8 @@ class TicketSystem(ezcord.Cog):
                         ephemeral=True,
                     )
 
-                parent = guild.get_channel(int(settings["parent_category_id"]))
+                parent_id = current_category.get("discord_category_id") or settings["parent_category_id"]
+                parent = guild.get_channel(int(parent_id))
                 support_role = guild.get_role(int(settings["support_role_id"]))
                 if not isinstance(parent, discord.CategoryChannel) or support_role is None:
                     return await interaction.followup.send(
@@ -1069,6 +1071,32 @@ class TicketSystem(ezcord.Cog):
             return None
         return ticket, settings, is_staff, is_owner
 
+    async def _set_ticket_user_access(self, interaction, ticket, can_send):
+        """Setzt Schreibrechte für Ersteller und eingeladene Teilnehmer gemeinsam."""
+        user_ids = {int(ticket["owner_id"])}
+        user_ids.update(int(user_id) for user_id in await self.db.get_participants(interaction.channel.id))
+        previous_overwrites = {}
+        try:
+            for user_id in user_ids:
+                member = interaction.guild.get_member(user_id) or discord.Object(id=user_id)
+                previous_overwrites[user_id] = interaction.channel.overwrites_for(member)
+                overwrite = interaction.channel.overwrites_for(member)
+                overwrite.view_channel = True
+                overwrite.send_messages = can_send
+                await interaction.channel.set_permissions(
+                    member,
+                    overwrite=overwrite,
+                    reason=("Ticket wieder geöffnet" if can_send else "Ticket geschlossen"),
+                )
+        except Exception:
+            for user_id, overwrite in previous_overwrites.items():
+                member = interaction.guild.get_member(user_id) or discord.Object(id=user_id)
+                try:
+                    await interaction.channel.set_permissions(member, overwrite=overwrite)
+                except (discord.Forbidden, discord.HTTPException):
+                    logger.exception("Ticket-Rechte für User %s konnten nicht zurückgesetzt werden.", user_id)
+            raise
+
     async def claim_ticket(self, interaction):
         await interaction.response.defer(ephemeral=True)
         try:
@@ -1158,29 +1186,16 @@ class TicketSystem(ezcord.Cog):
             if ticket["status"] != "open":
                 return await interaction.followup.send("Dieses Ticket ist bereits geschlossen.", ephemeral=True)
 
-            target = interaction.guild.get_member(int(ticket["owner_id"])) or discord.Object(
-                id=int(ticket["owner_id"])
-            )
-            overwrite = interaction.channel.overwrites_for(target)
-            overwrite.view_channel = True
-            overwrite.send_messages = False
-            await self.db.set_ticket_status(
-                interaction.channel.id,
-                "closed",
-                interaction.user.id,
-                reason or None,
-            )
+            await self._set_ticket_user_access(interaction, ticket, can_send=False)
             try:
-                await interaction.channel.set_permissions(
-                    target,
-                    overwrite=overwrite,
-                    reason=f"Ticket geschlossen von {interaction.user}",
+                await self.db.set_ticket_status(
+                    interaction.channel.id,
+                    "closed",
+                    interaction.user.id,
+                    reason or None,
                 )
             except Exception:
-                try:
-                    await self.db.set_ticket_status(interaction.channel.id, "open")
-                except Exception:
-                    logger.exception("Ticket-Status konnte nach fehlgeschlagenem Schließen nicht zurückgesetzt werden.")
+                await self._set_ticket_user_access(interaction, ticket, can_send=True)
                 raise
 
             ticket["close_reason"] = reason or None
@@ -1244,28 +1259,11 @@ class TicketSystem(ezcord.Cog):
             if ticket["status"] != "closed":
                 return await interaction.followup.send("Dieses Ticket ist bereits offen.", ephemeral=True)
 
-            target = interaction.guild.get_member(int(ticket["owner_id"])) or discord.Object(
-                id=int(ticket["owner_id"])
-            )
-            overwrite = interaction.channel.overwrites_for(target)
-            overwrite.view_channel = True
-            overwrite.send_messages = True
-            await self.db.set_ticket_status(interaction.channel.id, "open")
+            await self._set_ticket_user_access(interaction, ticket, can_send=True)
             try:
-                await interaction.channel.set_permissions(
-                    target,
-                    overwrite=overwrite,
-                    reason=f"Ticket wieder geöffnet von {interaction.user}",
-                )
+                await self.db.set_ticket_status(interaction.channel.id, "open")
             except Exception:
-                try:
-                    await self.db.set_ticket_status(
-                        interaction.channel.id,
-                        "closed",
-                        int(ticket["closed_by"]) if ticket["closed_by"] is not None else None,
-                    )
-                except Exception:
-                    logger.exception("Ticket-Status konnte nach fehlgeschlagenem Wiederöffnen nicht zurückgesetzt werden.")
+                await self._set_ticket_user_access(interaction, ticket, can_send=False)
                 raise
             await self._send_ticket_log(
                 settings,
