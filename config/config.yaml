@@ -143,6 +143,7 @@ features:
     management:
       autodelete: true
       autorole: true
+      captcha_verification: true
       database_backup: true
       tickets: true
     guild:
@@ -160,6 +161,7 @@ features:
       serverinfo: true
       usermanagemt: true
     moderation:
+      antiraid: true
       antispam: true
       moderation: true
       notes: true

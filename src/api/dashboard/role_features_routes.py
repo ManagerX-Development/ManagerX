@@ -72,6 +72,8 @@ async def update_role_feature(guild_id: int, feature: str, data: RoleFeatureSett
         kwargs = {"nametag_enabled": data.enabled, "nametag_mappings": mappings}
     else:
         if data.enabled:
+            if not guild.me.guild_permissions.manage_roles:
+                raise HTTPException(status_code=400, detail="Der Bot benötigt die Berechtigung 'Rollen verwalten'.")
             bot_member = guild.me
             for mapping in mappings:
                 for role_id in mapping["target_role_ids"]:
@@ -80,4 +82,7 @@ async def update_role_feature(guild_id: int, feature: str, data: RoleFeatureSett
                         raise HTTPException(status_code=400, detail=f"Bot-Rolle muss über '{target.name}' stehen.")
         kwargs = {"role_sync_enabled": data.enabled, "role_sync_mappings": mappings}
     await bot.settings_db.update_role_feature_settings(guild_id, **kwargs)
+    role_features = bot.get_cog("RoleFeatures")
+    if role_features:
+        bot.loop.create_task(role_features.reconcile_guild(guild))
     return {"success": True, "message": "Einstellungen gespeichert."}

@@ -10,6 +10,7 @@ import {
     Trophy,
     ClipboardList,
     ShieldCheck,
+    ShieldAlert,
     Trash2,
     LayoutDashboard,
     Sparkles,
@@ -42,6 +43,7 @@ import DashboardHeaderActions from "../../components/layout/DashboardHeaderActio
 const AutoRoleSettings = lazy(() => import("../../components/settings/AutoRoleSettings"));
 const WelcomeSettings = lazy(() => import("../../components/settings/WelcomeSettings"));
 const AntiSpamSettings = lazy(() => import("../../components/settings/AntiSpamSettings"));
+const AntiRaidSettings = lazy(() => import("../../components/settings/AntiRaidSettings"));
 const GlobalChatSettings = lazy(() => import("../../components/settings/GlobalChatSettings"));
 const LevelSettings = lazy(() => import("../../components/settings/LevelSettings"));
 const LoggingSettings = lazy(() => import("../../components/settings/LoggingSettings"));
@@ -54,6 +56,7 @@ const ApplicationSettings = lazy(() => import("../../components/settings/Applica
 const BackupSettings = lazy(() => import("../../components/settings/BackupSettings"));
 const TicketSettings = lazy(() => import("../../components/settings/TicketSettings"));
 const RobloxVerificationSettings = lazy(() => import("../../components/settings/RobloxVerificationSettings"));
+const CaptchaVerificationSettings = lazy(() => import("../../components/settings/CaptchaVerificationSettings"));
 const RoleFeatureSettings = lazy(() => import("../../components/settings/RoleFeatureSettings"));
 const AuditLogSettings = lazy(() => import("../../components/settings/AuditLogSettings"));
 
@@ -112,6 +115,7 @@ const navSections = [
         label: "Protection",
         items: [
             { value: "antispam", icon: Zap, label: "Anti-Spam AI", badge: null },
+            { value: "antiraid", icon: ShieldAlert, label: "Anti-Raid", badge: null },
             { value: "logging", icon: ClipboardList, label: "Advanced Audit", badge: null },
         ]
     },
@@ -119,9 +123,6 @@ const navSections = [
         label: "Expansion",
         items: [
             { value: "globalchat", icon: Globe, label: "Global Network", badge: null },
-            { value: "autorole", icon: ShieldCheck, label: "Auto-Roles", badge: null },
-            { value: "nametag", icon: AtSign, label: "Nametag", badge: null },
-            { value: "role-sync", icon: RefreshCw, label: "Role Sync", badge: null },
             { value: "autodelete", icon: Trash2, label: "Auto-Delete", badge: null },
             { value: "tempvc", icon: Mic, label: "TempVC Suite", badge: null },
         ]
@@ -134,7 +135,8 @@ const navSections = [
             { value: "applications", icon: ClipboardList, label: "Bewerbungen", badge: null },
             { value: "backups", icon: Archive, label: "Server-Backups", badge: null },
             { value: "tickets", icon: Ticket, label: "Ticket-System", badge: null },
-            { value: "roblox", icon: BadgeCheck, label: "Roblox-Verifizierung", badge: null },
+            { value: "roles", icon: ShieldCheck, label: "Rollen", badge: null },
+            { value: "verification", icon: BadgeCheck, label: "Verifizierung", badge: null },
         ]
     }
 ];
@@ -143,6 +145,8 @@ export default function SettingsPage() {
     const { token, selectedGuildId } = useAuth();
     const [isLoading, setIsLoading] = useState(false);
     const [activeTab, setActiveTab] = useState("overview");
+    const [activeRoleTab, setActiveRoleTab] = useState("role-sync");
+    const [activeVerificationTab, setActiveVerificationTab] = useState("captcha");
     const [moduleSearch, setModuleSearch] = useState("");
     const [guildData, setGuildData] = useState<{ channels: any[], forumChannels: any[], roles: any[], categories: any[], voiceChannels: any[] }>({
         channels: [],
@@ -248,12 +252,20 @@ export default function SettingsPage() {
         .map(section => ({
             ...section,
             items: section.items.filter(item =>
-                `${item.label} ${section.label || ""}`.toLocaleLowerCase("de").includes(normalizedModuleSearch)
+                `${item.label} ${section.label || ""} ${item.value === "roles" ? "Sync Role Auto Role Nametag Role Sync" : item.value === "verification" ? "Roblox Captcha Verifizierung" : ""}`.toLocaleLowerCase("de").includes(normalizedModuleSearch)
             ),
         }))
         .filter(section => section.items.length > 0);
 
     const activeItem = navSections.flatMap(s => s.items).find(i => i.value === activeTab);
+    const openModule = (moduleId: string) => {
+        if (["autorole", "nametag", "role-sync"].includes(moduleId)) {
+            setActiveRoleTab(moduleId);
+            setActiveTab("roles");
+            return;
+        }
+        setActiveTab(moduleId);
+    };
 
     return (
         <div className="min-h-screen bg-[#090b10] text-white relative overflow-hidden">
@@ -436,7 +448,7 @@ export default function SettingsPage() {
                                 <Suspense fallback={<TabLoader />}>
                                     {/* Overview */}
                                     {activeTab === "overview" && (
-                                        guildId ? <OverviewSettings guildId={guildId} initialStats={stats} settings={moduleStatus} onOpenModule={setActiveTab} /> : <NoGuildPlaceholder />
+                                        guildId ? <OverviewSettings guildId={guildId} initialStats={stats} settings={moduleStatus} onOpenModule={openModule} /> : <NoGuildPlaceholder />
                                     )}
 
                                     {/* General */}
@@ -482,9 +494,9 @@ export default function SettingsPage() {
                                     {activeTab === "levels" && (guildId ? <LevelSettings guildId={guildId} channels={channelDataGuildId === guildId ? guildData.channels : []} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "welcome" && (guildId ? <WelcomeSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "antispam" && (guildId ? <AntiSpamSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
+                                    {activeTab === "antiraid" && (guildId ? <AntiRaidSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "logging" && (guildId ? <LoggingSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "globalchat" && (guildId ? <GlobalChatSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
-                                    {activeTab === "autorole" && (guildId ? <AutoRoleSettings guildId={guildId} roles={guildData.roles} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "autodelete" && (guildId ? <AutoDeleteSettings guildId={guildId} channels={channelDataGuildId === guildId ? guildData.channels : []} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "tempvc" && (guildId ? <TempVCSettings guildId={guildId} categories={guildData.categories} voiceChannels={guildData.voiceChannels} /> : <NoGuildPlaceholder />)}
                                     {activeTab === "autoresponder" && (guildId ? <AutoResponderSettings guildId={guildId} /> : <NoGuildPlaceholder />)}
@@ -500,16 +512,40 @@ export default function SettingsPage() {
                                             channels={channelDataGuildId === guildId ? guildData.channels : []}
                                         />
                                     ) : <NoGuildPlaceholder />)}
-                                    {activeTab === "roblox" && (guildId ? (
-                                        <RobloxVerificationSettings
-                                            guildId={guildId}
-                                            roles={guildData.roles}
-                                            channels={channelDataGuildId === guildId ? guildData.channels : []}
-                                            token={token}
-                                        />
+                                    {activeTab === "verification" && (guildId ? (
+                                        <div className="space-y-6">
+                                            <div role="tablist" aria-label="Verifizierungsfunktionen" className="flex flex-wrap gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-2">
+                                                {[
+                                                    { id: "captcha", label: "Captcha", icon: ShieldCheck },
+                                                    { id: "roblox", label: "Roblox", icon: BadgeCheck },
+                                                ].map(tab => (
+                                                    <button key={tab.id} type="button" role="tab" aria-selected={activeVerificationTab === tab.id} onClick={() => setActiveVerificationTab(tab.id)} className={cn("inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors", activeVerificationTab === tab.id ? "bg-primary text-white shadow-lg shadow-primary/20" : "text-white/55 hover:bg-white/[0.06] hover:text-white")}>
+                                                        <tab.icon className="h-4 w-4" />{tab.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {activeVerificationTab === "captcha" && <CaptchaVerificationSettings guildId={guildId} roles={guildData.roles} channels={channelDataGuildId === guildId ? guildData.channels : []} token={token} />}
+                                            {activeVerificationTab === "roblox" && <RobloxVerificationSettings guildId={guildId} roles={guildData.roles} channels={channelDataGuildId === guildId ? guildData.channels : []} token={token} />}
+                                        </div>
                                     ) : <NoGuildPlaceholder />)}
-                                    {activeTab === "nametag" && (guildId ? <RoleFeatureSettings guildId={guildId} roles={guildData.roles} feature="nametag" /> : <NoGuildPlaceholder />)}
-                                    {activeTab === "role-sync" && (guildId ? <RoleFeatureSettings guildId={guildId} roles={guildData.roles} feature="role-sync" /> : <NoGuildPlaceholder />)}
+                                    {activeTab === "roles" && (guildId ? (
+                                        <div className="space-y-6">
+                                            <div role="tablist" aria-label="Rollenfunktionen" className="flex flex-wrap gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-2">
+                                                {[
+                                                    { id: "role-sync", label: "Sync Role", icon: RefreshCw },
+                                                    { id: "autorole", label: "Auto Role", icon: ShieldCheck },
+                                                    { id: "nametag", label: "Nametag", icon: AtSign },
+                                                ].map(tab => (
+                                                    <button key={tab.id} type="button" role="tab" aria-selected={activeRoleTab === tab.id} onClick={() => setActiveRoleTab(tab.id)} className={cn("inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors", activeRoleTab === tab.id ? "bg-primary text-white shadow-lg shadow-primary/20" : "text-white/55 hover:bg-white/[0.06] hover:text-white")}>
+                                                        <tab.icon className="h-4 w-4" />{tab.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {activeRoleTab === "role-sync" && <RoleFeatureSettings guildId={guildId} roles={guildData.roles} feature="role-sync" />}
+                                            {activeRoleTab === "autorole" && <AutoRoleSettings guildId={guildId} roles={guildData.roles} />}
+                                            {activeRoleTab === "nametag" && <RoleFeatureSettings guildId={guildId} roles={guildData.roles} feature="nametag" />}
+                                        </div>
+                                    ) : <NoGuildPlaceholder />)}
                                 </Suspense>
                             </motion.div>
                         </AnimatePresence>

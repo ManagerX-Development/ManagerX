@@ -1,459 +1,341 @@
-# Copyright (c) 2025 OPPRO.NET Network
-from collections import defaultdict
-import asyncio
+import logging
+import re
+import time
+from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
+
 import discord
-from discord import SlashCommandGroup
 import ezcord
-from datetime import datetime, timezone, timedelta
-from src.bot.core.config import BotConfig
-
-# Branding & Colors (Synced from BotConfig)
-SUCCESS_COLOR = discord.Color.from_rgb(*BotConfig.ui.colors.success)
-ERROR_COLOR = discord.Color.from_rgb(*BotConfig.ui.colors.error)
-WARN_COLOR = discord.Color.from_rgb(*BotConfig.ui.colors.warning)
-
-# Emojis directly from UI module
-try:
-    from src.bot.ui.emojis import (
-        emoji_yes, emoji_no, emoji_warn, emoji_member, emoji_staff,
-        emoji_statistics, emoji_channel, emoji_moderator, emoji_forbidden,
-        emoji_owner, emoji_delete, emoji_error
-    )
-except ImportError:
-    emoji_yes = "✅"
-    emoji_no = "❌"
-    emoji_warn = "⚠️"
-    emoji_member = "👤"
-    emoji_staff = "🛡️"
-    emoji_statistics = "📊"
-    emoji_channel = "#️⃣"
-    emoji_moderator = "👮"
-    emoji_forbidden = "🚫"
-    emoji_owner = "👑"
-    emoji_delete = "🗑️"
-    emoji_error = "❌"
+from discord import SlashCommandGroup
 
 from mxmariadb import AntiSpamDatabase as SpamDB
 
-antispam = SlashCommandGroup("antispam")
-class AntiSpam(ezcord.Cog):
 
+logger = logging.getLogger(__name__)
+antispam = SlashCommandGroup("antispam")
+
+
+def _normalize_content(content: str) -> str:
+    return re.sub(r"\s+", " ", content).strip().casefold()
+
+
+class AntiSpam(ezcord.Cog):
     def __init__(self, bot: ezcord.Bot):
         self.bot = bot
         self.db = SpamDB()
-        # Track user message timestamps per guild
-        self.user_messages = defaultdict(lambda: defaultdict(list))
-        # Track users currently in timeout to prevent duplicate actions
-        self.users_in_timeout = set()
+        self.user_messages = defaultdict(lambda: defaultdict(deque))
+        self.recent_actions = {}
+        self.settings_cache = {}
+        self.whitelist_cache = {}
+
+    async def get_settings(self, guild_id: int):
+        cached = self.settings_cache.get(guild_id)
+        now = time.monotonic()
+        if cached and now - cached[0] < 15:
+            return cached[1]
+        settings = await self.db.get_spam_settings(guild_id)
+        self.settings_cache[guild_id] = (now, settings)
+        return settings
+
+    def invalidate_settings(self, guild_id: int):
+        self.settings_cache.pop(guild_id, None)
+
+    async def is_whitelisted(self, guild_id: int, user_id: int):
+        cached = self.whitelist_cache.get(guild_id)
+        now = time.monotonic()
+        if cached and now - cached[0] < 60:
+            return user_id in cached[1]
+        entries = await self.db.get_whitelist(guild_id)
+        user_ids = {int(entry["user_id"]) for entry in entries}
+        self.whitelist_cache[guild_id] = (now, user_ids)
+        return user_id in user_ids
 
     @ezcord.Cog.listener()
-    async def on_message(self, message):
-        """Monitor messages for spam detection."""
-        # Ignore bot messages and DMs
-        if message.author.bot or not message.guild:
+    async def on_message(self, message: discord.Message):
+        if message.author.bot or message.webhook_id or message.guild is None:
+            return
+        if message.author.guild_permissions.manage_messages:
             return
 
-        # Check if user is whitelisted
-        if await self.is_whitelisted(message.guild.id, message.author.id):
-            return
-
-        # Get spam settings for this guild
-        settings = await self.db.get_spam_settings(message.guild.id)
-        if not settings:
-            # If no settings are configured, don't process spam detection
-            return
-
-        # Check if log channel is set
-        if not settings.get('log_channel_id'):
-            return
-
-        # Record this message timestamp
-        user_id = message.author.id
         guild_id = message.guild.id
-        current_time = datetime.now(timezone.utc)
+        user_id = message.author.id
+        try:
+            settings = await self.get_settings(guild_id)
+            if not settings or not settings.get("log_channel_id"):
+                return
+            if await self.is_whitelisted(guild_id, user_id):
+                return
+        except Exception:
+            logger.exception("Anti-Spam-Einstellungen konnten für Guild %s nicht geladen werden", guild_id)
+            return
 
-        # Add current message to tracking
-        self.user_messages[guild_id][user_id].append(current_time)
+        now = datetime.now(timezone.utc)
+        window = self.user_messages[guild_id][user_id]
+        cutoff = now - timedelta(seconds=int(settings.get("time_frame", 10)))
+        while window and window[0][0] <= cutoff:
+            window.popleft()
 
-        # Clean old messages outside the time frame
-        time_threshold = current_time - timedelta(seconds=settings['time_frame'])
-        self.user_messages[guild_id][user_id] = [
-            timestamp for timestamp in self.user_messages[guild_id][user_id]
-            if timestamp > time_threshold
-        ]
+        normalized = _normalize_content(message.content)
+        mention_count = len(message.mentions) + len(message.role_mentions)
+        mention_limit = int(settings.get("mention_limit", 5) or 0)
+        if mention_limit and message.mention_everyone:
+            mention_count = max(mention_count, mention_limit + 1)
+        window.append((now, normalized, mention_count))
 
-        # Check if user exceeded message limit
-        message_count = len(self.user_messages[guild_id][user_id])
-        if message_count > settings['max_messages']:
-            await self.handle_spam_violation(message, settings)
+        reason = None
+        observed_count = 0
+        duplicate_limit = int(settings.get("duplicate_limit", 3) or 0)
+        max_messages = int(settings.get("max_messages", 5))
 
-    async def handle_spam_violation(self, message, settings):
-        """Handle a user who violated spam limits."""
+        if mention_limit and mention_count > mention_limit:
+            reason, observed_count = "Erwähnungsflut", mention_count
+        elif duplicate_limit and normalized:
+            duplicate_count = sum(1 for _, content, _ in window if content == normalized)
+            if duplicate_count >= duplicate_limit:
+                reason, observed_count = "Wiederholte Nachricht", duplicate_count
+        if reason is None and len(window) > max_messages:
+            reason, observed_count = "Nachrichtenflut", len(window)
+
+        if reason:
+            await self.handle_spam_violation(message, settings, reason, observed_count)
+
+    async def handle_spam_violation(self, message, settings, reason: str, observed_count: int):
         user = message.author
         guild = message.guild
-
-        # Prevent duplicate actions for the same user
-        user_timeout_key = f"{guild.id}_{user.id}"
-        if user_timeout_key in self.users_in_timeout:
+        key = (guild.id, user.id)
+        now = discord.utils.utcnow()
+        last_action = self.recent_actions.get(key)
+        if last_action and (now - last_action).total_seconds() < 60:
             return
+        self.recent_actions[key] = now
+        if len(self.recent_actions) > 5000:
+            expiry = now - timedelta(minutes=10)
+            self.recent_actions = {entry: stamp for entry, stamp in self.recent_actions.items() if stamp > expiry}
 
-        self.users_in_timeout.add(user_timeout_key)
-
+        preview = message.content[:500] or "<Nachricht ohne Text>"
+        safe_preview = preview.replace("```", "` ` `")
+        timeout_seconds = max(0, int(settings.get("timeout_seconds", 300) or 0))
+        timeout_applied = False
         try:
-            # Log the spam incident
-            self.db.log_spam(guild.id, user.id, message.content[:100])  # Limit message length
+            await self.db.log_spam(guild.id, user.id, f"[{reason}] {preview}", observed_count)
+            if settings.get("delete_messages", True):
+                delete_limit = 1 if reason == "Erwähnungsflut" else min(25, max(1, observed_count))
+                await self.delete_recent_messages(
+                    message.channel,
+                    user,
+                    limit=delete_limit,
+                )
 
-            # Delete recent messages from this user
-            await self.delete_recent_messages(message.channel, user, limit=settings['max_messages'])
+            bot_member = guild.me
+            if timeout_seconds and bot_member and bot_member.guild_permissions.moderate_members:
+                try:
+                    await user.timeout_for(
+                        timedelta(seconds=timeout_seconds),
+                        reason=f"ManagerX Anti-Spam: {reason}",
+                    )
+                    timeout_applied = True
+                except discord.Forbidden:
+                    logger.warning("Anti-Spam darf User %s in Guild %s nicht timeouten", user.id, guild.id)
+                except discord.HTTPException:
+                    logger.exception("Anti-Spam-Timeout für User %s fehlgeschlagen", user.id)
 
-            # Apply timeout (5 minutes)
-            timeout_duration = timedelta(minutes=5)
-            timeout_applied = False
-
-            try:
-                await user.timeout_for(timeout_duration, reason="Anti-Spam: Zu viele Nachrichten")
-                timeout_applied = True
-            except discord.Forbidden:
-                pass  # Continue to log even if timeout fails
-
-            # Send log to designated channel
-            await self.send_spam_log(guild, user, message, settings, timeout_applied)
-
-            # Send warning message in channel
-            embed = discord.Embed(
-                title=f"{emoji_forbidden} × Anti-Spam Warnung",
-                description=f"{user.mention} wurde wegen zu vieler Nachrichten {'stumm geschaltet' if timeout_applied else 'verwarnt'}.",
-                color=ERROR_COLOR
+            await self.send_spam_log(guild, user, message, settings, reason, observed_count, timeout_applied, safe_preview)
+            action = f"für {timeout_seconds // 60} Min. timeoutet" if timeout_applied else "gestoppt und verwarnt"
+            warning = discord.Embed(
+                title="🛡️ Anti-Spam",
+                description=f"{user.mention} wurde wegen **{reason.lower()}** {action}.",
+                color=discord.Color.red() if timeout_applied else discord.Color.orange(),
             )
-            embed.add_field(
-                name="Limit überschritten",
-                value=f"Maximal {settings['max_messages']} Nachrichten in {settings['time_frame']} Sekunden erlaubt",
-                inline=False
+            warning.add_field(name="Erkannte Aktivität", value=f"{observed_count} Ereignisse", inline=True)
+            warning.add_field(
+                name="Grenzwert",
+                value=f"{settings['max_messages']} Nachrichten / {settings['time_frame']} Sek.",
+                inline=True,
             )
-            await message.channel.send(embed=embed, delete_after=10)
+            await message.channel.send(embed=warning, delete_after=10, allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            logger.exception("Anti-Spam-Aktion für User %s in Guild %s fehlgeschlagen", user.id, guild.id)
+        finally:
+            self.user_messages[guild.id][user.id].clear()
 
-            # Clear user's message tracking after violation
-            if guild.id in self.user_messages and user.id in self.user_messages[guild.id]:
-                self.user_messages[guild_id][user.id].clear()
-
-            # Remove from timeout tracking after delay
-            await asyncio.sleep(300)  # 5 minutes
-            self.users_in_timeout.discard(user_timeout_key)
-
-        except Exception as e:
-            print(f"Error handling spam violation: {e}")
-            self.users_in_timeout.discard(user_timeout_key)
-
-    async def send_spam_log(self, guild, user, message, settings, timeout_applied):
-        """Send spam log to designated log channel."""
-        log_channel_id = settings.get('log_channel_id')
-        if not log_channel_id:
+    async def send_spam_log(self, guild, user, message, settings, reason, observed_count, timeout_applied, preview):
+        raw_channel_id = settings.get("log_channel_id")
+        channel = guild.get_channel(int(raw_channel_id)) if raw_channel_id else None
+        if channel is None:
             return
-
-        log_channel = guild.get_channel(log_channel_id)
-        if not log_channel:
-            return
-
+        embed = discord.Embed(
+            title="Anti-Spam-Verstoß",
+            color=discord.Color.red(),
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.add_field(name="Mitglied", value=f"{user.mention} (`{user.id}`)", inline=True)
+        embed.add_field(name="Kanal", value=message.channel.mention, inline=True)
+        embed.add_field(name="Grund", value=reason, inline=True)
+        embed.add_field(name="Erkannte Aktivität", value=str(observed_count), inline=True)
+        embed.add_field(name="Aktion", value="Timeout" if timeout_applied else "Warnung", inline=True)
+        embed.add_field(name="Nachricht", value=f"```{preview[:900]}```", inline=False)
         try:
-            embed = discord.Embed(
-                title=f"{emoji_warn} × Anti-Spam Verstoß",
-                color=discord.Color.red(),
-                timestamp=datetime.now(timezone.utc)
-            )
-            embed.add_field(
-                name=f"{emoji_member} × Benutzer",
-                value=f"{user.mention} ({user.id})",
-                inline=True
-            )
-            embed.add_field(
-                name=f"{emoji_channel} × Kanal",
-                value=message.channel.mention,
-                inline=True
-            )
-            embed.add_field(
-                name=f"{emoji_moderator} × Aktion",
-                value="Timeout (5 Min)" if timeout_applied else "Warnung",
-                inline=True
-            )
-            embed.add_field(
-                name=f"{emoji_statistics} × Limit",
-                value=f"{settings['max_messages']} Nachrichten in {settings['time_frame']}s",
-                inline=True
-            )
-            embed.add_field(
-                name=f"{emoji_annoattention} × Nachricht (Vorschau)",
-                value=f"```{message.content[:100]}{'...' if len(message.content) > 100 else ''}```",
-                inline=False
-            )
-            embed.set_footer(text=f"User ID: {user.id}")
-            embed.set_thumbnail(url=user.display_avatar.url)
-
-            await log_channel.send(embed=embed)
-        except Exception as e:
-            print(f"Error sending spam log: {e}")
+            await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            logger.exception("Anti-Spam-Log konnte nicht in Guild %s gesendet werden", guild.id)
 
     async def delete_recent_messages(self, channel, user, limit=5):
-        """Delete recent messages from a user."""
         try:
-            messages_to_delete = []
-            async for msg in channel.history(limit=50):  # Check last 50 messages
-                if msg.author == user and len(messages_to_delete) < limit:
-                    messages_to_delete.append(msg)
-                if len(messages_to_delete) >= limit:
-                    break
-
-            for msg in messages_to_delete:
+            messages = []
+            async for recent in channel.history(limit=100):
+                if recent.author.id == user.id:
+                    messages.append(recent)
+                    if len(messages) >= limit:
+                        break
+            for recent in messages:
                 try:
-                    await msg.delete()
+                    await recent.delete()
                 except discord.NotFound:
-                    pass  # Message already deleted
-                except discord.Forbidden:
-                    break  # No permission to delete
+                    continue
+        except discord.Forbidden:
+            logger.warning("Anti-Spam kann Nachrichten in Kanal %s nicht löschen", channel.id)
+        except discord.HTTPException:
+            logger.exception("Anti-Spam konnte Nachrichten in Kanal %s nicht löschen", channel.id)
 
-        except Exception as e:
-            print(f"Error deleting messages: {e}")
+    async def _require_manager(self, ctx):
+        if ctx.guild is None or not ctx.author.guild_permissions.manage_guild:
+            await ctx.respond("Du benötigst 'Server verwalten', um Anti-Spam-Einstellungen zu ändern.", ephemeral=True)
+            return False
+        return True
 
-    @antispam.command(name="setup", description="Richte das Anti-Spam-System ein.")
-    async def setup_antispam(self, ctx, log_channel: discord.TextChannel, max_messages: int = 5, time_frame: int = 10):
-        """Richte das Anti-Spam-System mit einem Log-Channel ein."""
-        if not ctx.author.guild_permissions.manage_guild:
-            await ctx.respond(f"{emoji_no} × Du benötigst die 'Server verwalten' Berechtigung für diesen Befehl.", ephemeral=True)
+    @antispam.command(name="setup", description="Richte den Anti-Spam-Schutz ein.")
+    async def setup_antispam(
+        self,
+        ctx: discord.ApplicationContext,
+        log_channel: discord.TextChannel,
+        max_messages: int = 5,
+        time_frame: int = 10,
+    ):
+        if not await self._require_manager(ctx):
             return
-
-        if max_messages < 1 or max_messages > 50:
-            await ctx.respond(f"{emoji_no} × Maximale Nachrichten müssen zwischen 1 und 50 liegen.", ephemeral=True)
+        if not 1 <= max_messages <= 50 or not 1 <= time_frame <= 300:
+            await ctx.respond("Nachrichtenlimit muss 1–50 und Zeitfenster 1–300 Sekunden sein.", ephemeral=True)
             return
-
-        if time_frame < 1 or time_frame > 300:
-            await ctx.respond(f"{emoji_no} × Zeitrahmen muss zwischen 1 und 300 Sekunden liegen.", ephemeral=True)
+        permissions = log_channel.permissions_for(ctx.guild.me)
+        if not permissions.send_messages or not permissions.embed_links:
+            await ctx.respond("Im Log-Kanal brauche ich 'Nachrichten senden' und 'Links einbetten'.", ephemeral=True)
             return
+        await self.db.set_spam_settings(ctx.guild.id, max_messages, time_frame, log_channel.id)
+        self.invalidate_settings(ctx.guild.id)
+        await ctx.respond(
+            f"Anti-Spam ist eingerichtet: **{max_messages} Nachrichten in {time_frame} Sekunden**. "
+            "Wiederholungen und Erwähnungsfluten werden zusätzlich erkannt.",
+            ephemeral=True,
+        )
 
-        # Check if bot can send messages to log channel
-        if not log_channel.permissions_for(ctx.guild.me).send_messages:
-            await ctx.respond(f"{emoji_no} × Ich habe keine Berechtigung, Nachrichten in den angegebenen Log-Channel zu senden.",
-                              ephemeral=True)
+    @antispam.command(name="set", description="Ändere die Nachrichten-Grenzwerte.")
+    async def set_parameters(
+        self,
+        ctx: discord.ApplicationContext,
+        max_messages: int = None,
+        time_frame: int = None,
+    ):
+        if not await self._require_manager(ctx):
             return
+        settings = await self.db.get_spam_settings(ctx.guild.id)
+        if not settings:
+            await ctx.respond("Richte Anti-Spam zuerst mit `/antispam setup` ein.", ephemeral=True)
+            return
+        new_max = max_messages if max_messages is not None else settings["max_messages"]
+        new_window = time_frame if time_frame is not None else settings["time_frame"]
+        if not 1 <= new_max <= 50 or not 1 <= new_window <= 300:
+            await ctx.respond("Nachrichtenlimit muss 1–50 und Zeitfenster 1–300 Sekunden sein.", ephemeral=True)
+            return
+        await self.db.set_spam_settings(
+            ctx.guild.id, new_max, new_window, settings.get("log_channel_id"),
+            settings.get("duplicate_limit", 3), settings.get("mention_limit", 5),
+            settings.get("timeout_seconds", 300), settings.get("delete_messages", True),
+        )
+        self.invalidate_settings(ctx.guild.id)
+        await ctx.respond(f"Grenzwerte aktualisiert: **{new_max} Nachrichten in {new_window} Sekunden**.", ephemeral=True)
 
-        self.db.set_spam_settings(ctx.guild.id, max_messages, time_frame, log_channel.id)
+    @antispam.command(name="log-channel", description="Ändere den Log-Kanal.")
+    async def set_log_channel(self, ctx: discord.ApplicationContext, log_channel: discord.TextChannel):
+        if not await self._require_manager(ctx):
+            return
+        permissions = log_channel.permissions_for(ctx.guild.me)
+        if not permissions.send_messages or not permissions.embed_links:
+            await ctx.respond("Im Log-Kanal brauche ich 'Nachrichten senden' und 'Links einbetten'.", ephemeral=True)
+            return
+        await self.db.set_log_channel(ctx.guild.id, log_channel.id)
+        self.invalidate_settings(ctx.guild.id)
+        await ctx.respond(f"Anti-Spam-Logs gehen jetzt an {log_channel.mention}.", ephemeral=True)
 
-        embed = discord.Embed(
-            title=f"{emoji_yes} × Anti-Spam-System eingerichtet",
-            color=discord.Color.green()
-        )
-        embed.add_field(
-            name=f"{emoji_channel} × Log-Channel",
-            value=log_channel.mention,
-            inline=True
-        )
-        embed.add_field(
-            name=f"{emoji_annoattention} × Nachrichtenlimit",
-            value=f"{max_messages} Nachrichten",
-            inline=True
-        )
-        embed.add_field(
-            name=f"{emoji_statistics} × Zeitrahmen",
-            value=f"{time_frame} Sekunden",
-            inline=True
-        )
-        embed.add_field(
-            name=f"{emoji_owner} × Status",
-            value="🟢 Aktiv",
-            inline=False
-        )
+    @antispam.command(name="view", description="Zeige die Anti-Spam-Einstellungen.")
+    async def view_settings(self, ctx: discord.ApplicationContext):
+        settings = await self.db.get_spam_settings(ctx.guild.id)
+        if not settings:
+            await ctx.respond("Anti-Spam ist nicht eingerichtet. Nutze `/antispam setup`.", ephemeral=True)
+            return
+        channel_id = settings.get("log_channel_id")
+        channel = ctx.guild.get_channel(int(channel_id)) if channel_id else None
+        embed = discord.Embed(title="Anti-Spam-Einstellungen", color=discord.Color.blue())
+        embed.add_field(name="Status", value="Aktiv" if channel else "Deaktiviert (kein Log-Kanal)", inline=False)
+        embed.add_field(name="Nachrichten", value=f"{settings['max_messages']} in {settings['time_frame']} Sek.", inline=True)
+        embed.add_field(name="Wiederholungen", value=str(settings.get("duplicate_limit", 3) or "Aus"), inline=True)
+        embed.add_field(name="Erwähnungen", value=str(settings.get("mention_limit", 5) or "Aus"), inline=True)
+        embed.add_field(name="Timeout", value=f"{settings.get('timeout_seconds', 300) // 60} Min." if settings.get("timeout_seconds") else "Aus", inline=True)
+        embed.add_field(name="Nachrichten löschen", value="Ja" if settings.get("delete_messages", True) else "Nein", inline=True)
+        embed.add_field(name="Log-Kanal", value=channel.mention if channel else "Nicht gesetzt", inline=True)
         await ctx.respond(embed=embed, ephemeral=True)
 
-    @antispam.command(name="set", description="Ändere Anti-Spam-Parameter.")
-    async def set_parameters(self, ctx, max_messages: int = None, time_frame: int = None):
-        """Ändere die Anti-Spam-Parameter (Log-Channel bleibt unverändert)."""
-        if not ctx.author.guild_permissions.manage_guild:
-            await ctx.respond(f"{emoji_no} × Du benötigst die 'Server verwalten' Berechtigung für diesen Befehl.", ephemeral=True)
+    @antispam.command(name="logs", description="Zeige die letzten Anti-Spam-Vorfälle.")
+    async def view_logs(self, ctx: discord.ApplicationContext, limit: int = 10):
+        if not await self._require_manager(ctx):
             return
-
-        # Get current settings
-        current_settings = self.db.get_spam_settings(ctx.guild.id)
-        if not current_settings:
-            await ctx.respond(f"{emoji_no} × Anti-Spam-System wurde noch nicht eingerichtet. Verwende `/antispam setup` zuerst.",
-                              ephemeral=True)
+        if not 1 <= limit <= 20:
+            await ctx.respond("Limit muss zwischen 1 und 20 liegen.", ephemeral=True)
             return
-
-        # Use current values if not provided
-        new_max_messages = max_messages if max_messages is not None else current_settings['max_messages']
-        new_time_frame = time_frame if time_frame is not None else current_settings['time_frame']
-
-        if new_max_messages < 5 or new_max_messages > 50:
-            await ctx.respond(f"{emoji_no} × Maximale Nachrichten müssen zwischen 5 und 50 liegen.", ephemeral=True)
-            return
-
-        if new_time_frame < 5 or new_time_frame > 300:
-            await ctx.respond(f"{emoji_no} × Zeitrahmen muss zwischen 5 und 300 Sekunden liegen.", ephemeral=True)
-            return
-
-        self.db.set_spam_settings(ctx.guild.id, new_max_messages, new_time_frame, current_settings['log_channel_id'])
-
-        embed = discord.Embed(
-            title=f"{emoji_owner} × Anti-Spam Einstellungen aktualisiert",
-            description=f"Maximal **{new_max_messages}** Nachrichten in **{new_time_frame}** Sekunden erlaubt.",
-            color=discord.Color.green()
-        )
-        await ctx.respond(embed=embed, ephemeral=True)
-
-    @antispam.command(name="log-channel", description="Ändere den Log-Channel.")
-    async def set_log_channel(self, ctx, log_channel: discord.TextChannel):
-        """Ändere den Log-Channel für Anti-Spam."""
-        if not ctx.author.guild_permissions.manage_guild:
-            await ctx.respond(f"{emoji_no} × Du benötigst die 'Server verwalten' Berechtigung für diesen Befehl.", ephemeral=True)
-            return
-
-        # Check if bot can send messages to log channel
-        if not log_channel.permissions_for(ctx.guild.me).send_messages:
-            await ctx.respond(f"{emoji_no} × Ich habe keine Berechtigung, Nachrichten in den angegebenen Log-Channel zu senden.",
-                              ephemeral=True)
-            return
-
-        self.db.set_log_channel(ctx.guild.id, log_channel.id)
-
-        embed = discord.Embed(
-            title=f"{emoji_owner} × Log-Channel aktualisiert",
-            description=f"Anti-Spam-Logs werden nun in {log_channel.mention} gesendet.",
-            color=discord.Color.green()
-        )
-        await ctx.respond(embed=embed, ephemeral=True)
-
-    @antispam.command(name="view", description="Zeige aktuelle Anti-Spam-Einstellungen an.")
-    async def view_settings(self, ctx):
-        """Zeigt die aktuellen Anti-Spam-Einstellungen an."""
-        settings = self.db.get_spam_settings(ctx.guild.id)
-
-        if settings and settings.get('log_channel_id'):
-            log_channel = ctx.guild.get_channel(settings['log_channel_id'])
-            log_channel_display = log_channel.mention if log_channel else f"{emoji_warn} × Channel nicht gefunden"
-
-            embed = discord.Embed(
-                title=f"{emoji_owner} × Anti-Spam Einstellungen",
-                color=discord.Color.blue()
-            )
-            embed.add_field(
-                name=f"{emoji_channel} × Log-Channel",
-                value=log_channel_display,
-                inline=True
-            )
-            embed.add_field(
-                name=f"{emoji_annoattention} × Nachrichtenlimit",
-                value=f"{settings['max_messages']} Nachrichten",
-                inline=True
-            )
-            embed.add_field(
-                name=f"{emoji_statistics} × Zeitrahmen",
-                value=f"{settings['time_frame']} Sekunden",
-                inline=True
-            )
-            embed.add_field(
-                name=f"{emoji_owner} × Status",
-                value="🟢 Aktiv",
-                inline=False
-            )
+        logs = await self.db.get_spam_logs(ctx.guild.id, limit)
+        embed = discord.Embed(title="Letzte Anti-Spam-Vorfälle", color=discord.Color.orange())
+        if not logs:
+            embed.description = "Keine Vorfälle gespeichert."
         else:
-            embed = discord.Embed(
-                title=f"{emoji_owner} × Anti-Spam Einstellungen",
-                description=f"{emoji_no} × **Anti-Spam-System nicht eingerichtet**\n\nVerwende `/antispam setup` um das System zu konfigurieren.",
-                color=discord.Color.red()
-            )
-
+            rows = []
+            for entry in logs:
+                preview = str(entry.get("message", ""))[:100].replace("`", "ˋ")
+                rows.append(f"<@{entry['user_id']}> · {entry.get('timestamp')}\n`{preview}`")
+            embed.description = "\n\n".join(rows)[:4000]
         await ctx.respond(embed=embed, ephemeral=True)
 
-    @antispam.command(name="logs", description="Zeige Anti-Spam-Logs an.")
-    async def view_logs(self, ctx, limit: int = 10):
-        """Zeigt die Anti-Spam-Protokolle an."""
-        if not ctx.author.guild_permissions.manage_guild:
-            await ctx.respond(f"{emoji_no} × Du benötigst die 'Server verwalten' Berechtigung für diesen Befehl.", ephemeral=True)
+    @antispam.command(name="clear", description="Lösche alle Anti-Spam-Protokolle.")
+    async def clear_logs(self, ctx: discord.ApplicationContext):
+        if ctx.guild is None or not ctx.author.guild_permissions.administrator:
+            await ctx.respond("Dafür brauchst du Administratorrechte.", ephemeral=True)
             return
+        deleted = await self.db.clear_spam_logs(ctx.guild.id)
+        await ctx.respond(f"{deleted} Anti-Spam-Protokolle gelöscht.", ephemeral=True)
 
-        logs = self.db.get_spam_logs(ctx.guild.id, limit)
-
-        if logs:
-            embed = discord.Embed(
-                title=f"{emoji_statistics} × Anti-Spam Protokolle",
-                color=discord.Color.red()
-            )
-
-            log_text = ""
-            for i, log in enumerate(logs, 1):
-                user_id, message_preview, timestamp = log
-                # Try to get user mention, fallback to ID
-                try:
-                    user = self.bot.get_user(user_id)
-                    user_display = user.mention if user else f"<@{user_id}>"
-                except:
-                    user_display = f"User ID: {user_id}"
-
-                log_text += f"**{i}.** {user_display}\n"
-                log_text += f"📝 `{message_preview[:50]}{'...' if len(message_preview) > 50 else ''}`\n"
-                log_text += f"🕒 {timestamp}\n\n"
-
-            embed.description = log_text
-            embed.set_footer(text=f"Zeige die letzten {len(logs)} Einträge")
-        else:
-            embed = discord.Embed(
-                title=f"{emoji_statistics} × Anti-Spam Protokolle",
-                description="Für diesen Server wurden keine Anti-Spam-Logs gefunden.",
-                color=discord.Color.green()
-            )
-
-        await ctx.respond(embed=embed, ephemeral=True)
-
-    @antispam.command(name="clear", description="Lösche alle Anti-Spam-Logs für diesen Server.")
-    async def clear_logs(self, ctx):
-        """Löscht alle Anti-Spam-Protokolle für den Server."""
-        if not ctx.author.guild_permissions.administrator:
-            await ctx.respond(f"{emoji_no} × Du benötigst Administrator-Rechte für diesen Befehl.", ephemeral=True)
+    @antispam.command(name="whitelist", description="Nimm ein Mitglied von der Erkennung aus.")
+    async def add_whitelist(self, ctx: discord.ApplicationContext, user: discord.Member):
+        if not await self._require_manager(ctx):
             return
+        await self.db.add_to_whitelist(ctx.guild.id, user.id, added_by=ctx.author.id)
+        self.whitelist_cache.pop(ctx.guild.id, None)
+        await ctx.respond(f"{user.mention} ist jetzt von Anti-Spam ausgenommen.", ephemeral=True)
 
-        self.db.clear_spam_logs(ctx.guild.id)
-
-        embed = discord.Embed(
-            title=f"{emoji_yes} × Protokolle gelöscht",
-            description="Alle Anti-Spam-Protokolle für diesen Server wurden gelöscht.",
-            color=discord.Color.green()
-        )
-        await ctx.respond(embed=embed, ephemeral=True)
-
-    @antispam.command(name="whitelist", description="Füge einen Benutzer zur Whitelist hinzu.")
-    async def add_whitelist(self, ctx, user: discord.Member):
-        """Fügt einen Benutzer zur Anti-Spam Whitelist hinzu."""
-        if not ctx.author.guild_permissions.manage_guild:
-            await ctx.respond(f"{emoji_no} × Du benötigst die 'Server verwalten' Berechtigung für diesen Befehl.", ephemeral=True)
+    @antispam.command(name="unwhitelist", description="Entferne ein Mitglied von der Anti-Spam-Ausnahme.")
+    async def remove_whitelist(self, ctx: discord.ApplicationContext, user: discord.Member):
+        if not await self._require_manager(ctx):
             return
+        removed = await self.db.remove_from_whitelist(ctx.guild.id, user.id)
+        self.whitelist_cache.pop(ctx.guild.id, None)
+        await ctx.respond("Ausnahme entfernt." if removed else "Das Mitglied war nicht auf der Ausnahmeliste.", ephemeral=True)
 
-        self.db.add_to_whitelist(ctx.guild.id, user.id)
-
-        embed = discord.Embed(
-            title=f"{emoji_yes} × Zur Whitelist hinzugefügt",
-            description=f"{user.mention} wurde zur Anti-Spam Whitelist hinzugefügt.",
-            color=discord.Color.green()
-        )
-        await ctx.respond(embed=embed, ephemeral=True)
-
-    @antispam.command(name="disable", description="Deaktiviere das Anti-Spam-System.")
-    async def disable_antispam(self, ctx):
-        """Deaktiviert das Anti-Spam-System für diesen Server."""
-        if not ctx.author.guild_permissions.administrator:
-            await ctx.respond(f"{emoji_no} × Du benötigst Administrator-Rechte für diesen Befehl.", ephemeral=True)
+    @antispam.command(name="disable", description="Deaktiviere Anti-Spam für diesen Server.")
+    async def disable_antispam(self, ctx: discord.ApplicationContext):
+        if ctx.guild is None or not ctx.author.guild_permissions.administrator:
+            await ctx.respond("Dafür brauchst du Administratorrechte.", ephemeral=True)
             return
-
-        # Remove settings to disable the system
-        with self.db.conn:
-            self.db.conn.execute('DELETE FROM spam_settings WHERE guild_id = ?', (ctx.guild.id,))
-
-        embed = discord.Embed(
-            title=f"{emoji_delete} × Anti-Spam-System deaktiviert",
-            description="Das Anti-Spam-System wurde für diesen Server deaktiviert.\nVerwende `/antispam setup` um es wieder zu aktivieren.",
-            color=discord.Color.orange()
-        )
-        await ctx.respond(embed=embed, ephemeral=True)
-
-    def is_whitelisted(self, guild_id, user_id):
-        """Check if user is whitelisted."""
-        return self.db.is_whitelisted(guild_id, user_id)
+        await self.db.disable_spam_settings(ctx.guild.id)
+        self.invalidate_settings(ctx.guild.id)
+        self.user_messages.pop(ctx.guild.id, None)
+        await ctx.respond("Anti-Spam wurde deaktiviert.", ephemeral=True)
 
 
 def setup(bot: ezcord.Bot):

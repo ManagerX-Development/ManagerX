@@ -22,6 +22,7 @@ import {
     Trophy,
     AtSign,
     RefreshCw,
+    ShieldCheck,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import OverviewCharts from "./OverviewCharts";
@@ -50,6 +51,8 @@ const moduleCatalog = [
     { id: "applications", key: "applications", name: "Bewerbungen", description: "Bewerbungsfragen und Eingänge", icon: ClipboardList },
     { id: "nametag", key: "nametag", name: "Nametag", description: "Spitznamen anhand der höchsten Rolle setzen", icon: AtSign },
     { id: "role-sync", key: "role_sync", name: "Role Sync", description: "Zugehörige Rollen automatisch synchronisieren", icon: RefreshCw },
+    { id: "verification", key: "captcha_verification", name: "Verifizierung", description: "Mitglieder per Captcha freischalten", icon: ShieldCheck },
+    { id: "antiraid", key: "anti_raid", name: "Anti-Raid", description: "Ungewöhnliche Beitrittswellen erkennen", icon: ShieldAlert },
 ];
 
 export default function OverviewSettings({ guildId, initialStats, settings, onOpenModule }: OverviewSettingsProps) {

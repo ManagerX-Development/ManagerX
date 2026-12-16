@@ -10,6 +10,8 @@ from .ticket_routes import router as ticket_router
 from .roblox_routes import router as roblox_router
 from .web_profile_routes import router as web_profile_router
 from .role_features_routes import router as role_features_router
+from .verification_routes import router as verification_router
+from .antiraid_routes import router as antiraid_router
 
 # Global Bot-Referenz (wird später in main.py gesetzt)
 bot_instance = None
@@ -36,3 +38,5 @@ dashboard_main_router.include_router(ticket_router)
 dashboard_main_router.include_router(roblox_router)
 dashboard_main_router.include_router(web_profile_router)
 dashboard_main_router.include_router(role_features_router)
+dashboard_main_router.include_router(verification_router)
+dashboard_main_router.include_router(antiraid_router)

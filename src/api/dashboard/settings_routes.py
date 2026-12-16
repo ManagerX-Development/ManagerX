@@ -133,6 +133,8 @@ async def get_welcome_settings(guild_id: int, db = Depends(get_welcome_db)):
             settings["auto_role_id"] = str(settings["auto_role_id"])
             
         return {"success": True, "data": settings or {}}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {e}")
 
@@ -163,14 +165,17 @@ async def update_welcome_settings(guild_id: int, data: WelcomeSettingsUpdate, us
 
 # --- AntiSpam Module Routes ---
 @router.get("/{guild_id}/antispam")
-async def get_antispam_settings(guild_id: int, db = Depends(get_antispam_db)):
+async def get_antispam_settings(guild_id: int, user: dict = Depends(get_current_user), db = Depends(get_antispam_db), bot = Depends(get_bot)):
     """Fetch AntiSpam-specific settings."""
     try:
+        await check_guild_perms(guild_id, int(user["id"]), bot)
         await db.ensure_connection()
         settings = await db.get_spam_settings(guild_id)
         if settings and "log_channel_id" in settings and settings["log_channel_id"]:
             settings["log_channel_id"] = str(settings["log_channel_id"])
         return {"success": True, "data": settings or {}}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {e}")
 
@@ -178,19 +183,53 @@ async def get_antispam_settings(guild_id: int, db = Depends(get_antispam_db)):
 async def update_antispam_settings(guild_id: int, data: AntiSpamSettingsUpdate, user: dict = Depends(get_current_user), db = Depends(get_antispam_db), bot = Depends(get_bot)):
     """Update AntiSpam-specific settings."""
     try:
+        guild, actor = await check_guild_perms(guild_id, int(user["id"]), bot)
+        if not (actor.guild_permissions.manage_guild or actor.guild_permissions.administrator):
+            raise HTTPException(status_code=403, detail="Du benötigst 'Server verwalten', um Anti-Spam zu ändern.")
+        if data.max_messages is None or not 1 <= data.max_messages <= 50:
+            raise HTTPException(status_code=400, detail="Das Nachrichtenlimit muss zwischen 1 und 50 liegen.")
+        if data.time_frame is None or not 1 <= data.time_frame <= 300:
+            raise HTTPException(status_code=400, detail="Das Zeitfenster muss zwischen 1 und 300 Sekunden liegen.")
+        if data.duplicate_limit is None or (data.duplicate_limit != 0 and not 2 <= data.duplicate_limit <= 10):
+            raise HTTPException(status_code=400, detail="Das Wiederholungslimit muss 0 (aus) oder zwischen 2 und 10 liegen.")
+        if data.mention_limit is None or (data.mention_limit != 0 and not 2 <= data.mention_limit <= 50):
+            raise HTTPException(status_code=400, detail="Das Erwähnungslimit muss 0 (aus) oder zwischen 2 und 50 liegen.")
+        if data.timeout_seconds is None or data.timeout_seconds not in (0, 60, 300, 600, 1800, 3600):
+            raise HTTPException(status_code=400, detail="Wähle eine gültige Timeout-Dauer zwischen aus und 60 Minuten.")
+
         await db.ensure_connection()
         log_channel_id = int(data.log_channel_id) if data.log_channel_id else None
+        if log_channel_id is not None:
+            log_channel = guild.get_channel(log_channel_id)
+            if log_channel is None or not hasattr(log_channel, "permissions_for"):
+                raise HTTPException(status_code=400, detail="Der ausgewählte Log-Kanal ist ungültig.")
+            bot_member = guild.me
+            if bot_member:
+                if data.timeout_seconds and not bot_member.guild_permissions.moderate_members:
+                    raise HTTPException(status_code=400, detail="Für die gewählte Timeout-Aktion braucht der Bot 'Mitglieder moderieren'.")
+                permissions = log_channel.permissions_for(bot_member)
+                if not permissions.send_messages or not permissions.embed_links:
+                    raise HTTPException(status_code=400, detail="Der Bot braucht im Log-Kanal 'Nachrichten senden' und 'Links einbetten'.")
         success = await db.set_spam_settings(
             guild_id, 
             max_messages=data.max_messages,
             time_frame=data.time_frame,
-            log_channel_id=log_channel_id
+            log_channel_id=log_channel_id,
+            duplicate_limit=data.duplicate_limit,
+            mention_limit=data.mention_limit,
+            timeout_seconds=data.timeout_seconds,
+            delete_messages=data.delete_messages,
         )
+        anti_spam = bot.get_cog("AntiSpam")
+        if anti_spam:
+            anti_spam.invalidate_settings(guild_id)
         if success:
             user_name = user.get("username", "Unbekannter User")
             await send_dashboard_notification(bot, guild_id, "Anti-Spam", user_name, log_channel_id)
             
         return {"success": success}
+    except HTTPException:
+        raise
     except Exception as e:
          raise HTTPException(status_code=500, detail=f"Failed to save AntiSpam settings: {e}")
 

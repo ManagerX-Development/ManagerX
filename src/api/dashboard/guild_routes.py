@@ -33,13 +33,20 @@ async def check_guild_perms(guild_id: int, user_id: int, bot):
     return guild, member
 
 
-def _audit_json_value(value):
+def _audit_json_value(value, depth=0, seen=None):
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
+    if depth >= 5:
+        return str(value)
+    seen = seen if seen is not None else set()
+    identity = id(value)
+    if identity in seen:
+        return "[zyklische Referenz]"
+    seen.add(identity)
     if isinstance(value, dict):
-        return {str(key): _audit_json_value(item) for key, item in value.items()}
+        return {str(key): _audit_json_value(item, depth + 1, seen) for key, item in value.items()}
     if isinstance(value, (list, tuple, set)):
-        return [_audit_json_value(item) for item in value]
+        return [_audit_json_value(item, depth + 1, seen) for item in value]
     if hasattr(value, "id"):
         result = {"id": str(value.id)}
         if getattr(value, "name", None) is not None:
@@ -164,25 +171,38 @@ async def get_guild_audit_log(
     bot=Depends(get_bot),
 ):
     guild, _ = await check_guild_perms(guild_id, int(user["id"]), bot)
+    bot_member = guild.me
+    if not bot_member or not bot_member.guild_permissions.view_audit_log:
+        raise HTTPException(
+            status_code=403,
+            detail="ManagerX benötigt die Discord-Berechtigung „Audit-Log ansehen“.",
+        )
     try:
         entries = []
         async for entry in guild.audit_logs(limit=limit):
-            before = getattr(entry.changes, "before", None)
-            after = getattr(entry.changes, "after", None)
-            actor = entry.user
-            target = entry.target
-            entries.append({
-                "id": str(entry.id),
-                "action": entry.action.name.replace("_", " ").title(),
-                "actor_id": str(actor.id) if actor else None,
-                "actor_name": getattr(actor, "display_name", None) or getattr(actor, "name", None) or "Unbekannt",
-                "target_id": str(target.id) if getattr(target, "id", None) is not None else None,
-                "target_name": getattr(target, "display_name", None) or getattr(target, "name", None) or (str(target) if target else "Unbekannt"),
-                "reason": entry.reason,
-                "created_at": entry.created_at.isoformat(),
-                "changes_before": _audit_json_value(getattr(before, "__dict__", {})),
-                "changes_after": _audit_json_value(getattr(after, "__dict__", {})),
-            })
+            try:
+                changes = getattr(entry, "changes", None)
+                before = getattr(changes, "before", None)
+                after = getattr(changes, "after", None)
+                actor = getattr(entry, "user", None)
+                target = getattr(entry, "target", None)
+                action = getattr(entry, "action", None)
+                action_name = getattr(action, "name", None) or str(action or "Aktion")
+                created_at = getattr(entry, "created_at", None) or discord.utils.utcnow()
+                entries.append({
+                    "id": str(getattr(entry, "id", "")),
+                    "action": action_name.replace("_", " ").title(),
+                    "actor_id": str(actor.id) if getattr(actor, "id", None) is not None else None,
+                    "actor_name": getattr(actor, "display_name", None) or getattr(actor, "name", None) or "Unbekannt",
+                    "target_id": str(target.id) if getattr(target, "id", None) is not None else None,
+                    "target_name": getattr(target, "display_name", None) or getattr(target, "name", None) or (str(target) if target is not None else "Unbekannt"),
+                    "reason": getattr(entry, "reason", None),
+                    "created_at": created_at.isoformat(),
+                    "changes_before": _audit_json_value(getattr(before, "__dict__", {})),
+                    "changes_after": _audit_json_value(getattr(after, "__dict__", {})),
+                })
+            except Exception:
+                logger.exception("Ungültiger Audit-Log-Eintrag %s in Guild %s wird übersprungen", getattr(entry, "id", "?"), guild_id)
     except discord.Forbidden as exc:
         raise HTTPException(
             status_code=403,
@@ -191,6 +211,9 @@ async def get_guild_audit_log(
     except discord.HTTPException as exc:
         logger.exception("Discord-Audit-Log für Guild %s konnte nicht geladen werden", guild_id)
         raise HTTPException(status_code=502, detail="Discord-Audit-Log konnte nicht geladen werden.") from exc
+    except Exception as exc:
+        logger.exception("Unerwarteter Fehler beim Serialisieren des Audit-Logs für Guild %s", guild_id)
+        raise HTTPException(status_code=500, detail="Audit-Log konnte serverseitig nicht verarbeitet werden. Details stehen im API-Log.") from exc
 
     return {"success": True, "entries": entries, "count": len(entries), "limit": limit}
 
@@ -297,7 +320,8 @@ async def get_guild_module_status(guild_id: int, user: dict = Depends(get_curren
         return bool(config.get("enabled", False))
 
     async def get_antispam_status():
-        return bool(await AntiSpamDatabase().get_spam_settings(guild_id))
+        settings = await AntiSpamDatabase().get_spam_settings(guild_id)
+        return bool(settings and settings.get("log_channel_id"))
 
     async def get_welcome_status():
         settings = await WelcomeDatabase().get_welcome_settings(guild_id)
@@ -344,6 +368,18 @@ async def get_guild_module_status(guild_id: int, user: dict = Depends(get_curren
         settings = await bot.settings_db.get_role_feature_settings(guild_id)
         return bool(settings.get(feature))
 
+    async def get_captcha_verification_status():
+        if not hasattr(bot, "settings_db"):
+            raise RuntimeError("Settings database is not ready")
+        settings = await bot.settings_db.get_captcha_verification_settings(guild_id)
+        return bool(settings.get("enabled"))
+
+    async def get_antiraid_status():
+        if not hasattr(bot, "settings_db"):
+            raise RuntimeError("Settings database is not ready")
+        settings = await bot.settings_db.get_antiraid_settings(guild_id)
+        return bool(settings.get("enabled"))
+
     loaders = {
         "level_system": get_level_status,
         "anti_spam": get_antispam_status,
@@ -358,6 +394,8 @@ async def get_guild_module_status(guild_id: int, user: dict = Depends(get_curren
         "news_sync": lambda: get_management_status("news_sync"),
         "nametag": lambda: get_role_feature_status("nametag_enabled"),
         "role_sync": lambda: get_role_feature_status("role_sync_enabled"),
+        "captcha_verification": get_captcha_verification_status,
+        "anti_raid": get_antiraid_status,
     }
     modules = {}
     for name, load_status in loaders.items():

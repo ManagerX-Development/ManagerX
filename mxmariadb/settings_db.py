@@ -32,6 +32,26 @@ class SettingsDB(MariaConnector):
                         language VARCHAR(10) NOT NULL DEFAULT 'de'
                     )
                 """)
+                await cur.execute("""
+                    CREATE TABLE IF NOT EXISTS guild_captcha_verification (
+                        guild_id BIGINT PRIMARY KEY,
+                        enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                        verified_role_id BIGINT NULL,
+                        pending_role_id BIGINT NULL,
+                        panel_channel_id BIGINT NULL
+                    )
+                """)
+                await cur.execute("""
+                    CREATE TABLE IF NOT EXISTS guild_antiraid_settings (
+                        guild_id BIGINT PRIMARY KEY,
+                        enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                        join_threshold INT NOT NULL DEFAULT 8,
+                        join_window_seconds INT NOT NULL DEFAULT 10,
+                        min_account_age_days INT NOT NULL DEFAULT 7,
+                        timeout_seconds INT NOT NULL DEFAULT 0,
+                        log_channel_id BIGINT NULL
+                    )
+                """)
                 if MariaConnector._backend == "sqlite":
                     await cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
                     table_names = {row[0] for row in await cur.fetchall()}
@@ -155,13 +175,9 @@ class SettingsDB(MariaConnector):
         updates = {key: value for key, value in kwargs.items() if key in allowed}
         if not updates:
             return
-        defaults = {
-            "nametag_enabled": False,
-            "nametag_mappings": [],
-            "role_sync_enabled": False,
-            "role_sync_mappings": [],
-        }
-        values = {key: updates.get(key, default) for key, default in defaults.items()}
+        # Only update the feature that was submitted. Filling in defaults here
+        # silently disabled the other feature whenever either settings page was saved.
+        values = updates.copy()
         values = {key: (json.dumps(value) if key.endswith("_mappings") else value) for key, value in values.items()}
         await self.ensure_connection()
         async with self.pool.acquire() as conn:
@@ -175,11 +191,128 @@ class SettingsDB(MariaConnector):
                         f"UPDATE guild_role_features SET {assignments} WHERE guild_id = %s",
                         [*values.values(), guild_id])
                 else:
-                    columns = ["guild_id", *values]
-                    params = [guild_id, *values.values()]
+                    # The mappings columns are NOT NULL and may not have a SQL
+                    # default, so provide defaults only for a brand-new row.
+                    insert_values = {
+                        "nametag_enabled": False,
+                        "nametag_mappings": [],
+                        "role_sync_enabled": False,
+                        "role_sync_mappings": [],
+                    }
+                    insert_values.update(updates)
+                    insert_values = {
+                        key: (json.dumps(value) if key.endswith("_mappings") else value)
+                        for key, value in insert_values.items()
+                    }
+                    columns = ["guild_id", *insert_values]
+                    params = [guild_id, *insert_values.values()]
                     await cur.execute(
                         f"INSERT INTO guild_role_features ({', '.join(columns)}) "
                         f"VALUES ({', '.join(['%s'] * len(columns))})", params)
+            await conn.commit()
+
+    async def get_captcha_verification_settings(self, guild_id: int) -> Dict:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    "SELECT enabled, verified_role_id, pending_role_id, panel_channel_id "
+                    "FROM guild_captcha_verification WHERE guild_id = %s",
+                    (guild_id,),
+                )
+                row = await cur.fetchone()
+        if not row:
+            return {
+                "enabled": False,
+                "verified_role_id": None,
+                "pending_role_id": None,
+                "panel_channel_id": None,
+            }
+        return dict(row)
+
+    async def update_captcha_verification_settings(
+        self,
+        guild_id: int,
+        *,
+        enabled: bool,
+        verified_role_id: int | None,
+        pending_role_id: int | None,
+        panel_channel_id: int | None,
+    ):
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT guild_id FROM guild_captcha_verification WHERE guild_id = %s",
+                    (guild_id,),
+                )
+                values = (enabled, verified_role_id, pending_role_id, panel_channel_id)
+                if await cur.fetchone():
+                    await cur.execute(
+                        "UPDATE guild_captcha_verification SET enabled = %s, verified_role_id = %s, "
+                        "pending_role_id = %s, panel_channel_id = %s WHERE guild_id = %s",
+                        (*values, guild_id),
+                    )
+                else:
+                    await cur.execute(
+                        "INSERT INTO guild_captcha_verification "
+                        "(guild_id, enabled, verified_role_id, pending_role_id, panel_channel_id) "
+                        "VALUES (%s, %s, %s, %s, %s)",
+                        (guild_id, *values),
+                    )
+            await conn.commit()
+
+    async def get_antiraid_settings(self, guild_id: int) -> Dict:
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor(aiomysql.DictCursor) as cur:
+                await cur.execute(
+                    "SELECT enabled, join_threshold, join_window_seconds, min_account_age_days, "
+                    "timeout_seconds, log_channel_id FROM guild_antiraid_settings WHERE guild_id = %s",
+                    (guild_id,),
+                )
+                row = await cur.fetchone()
+        if not row:
+            return {
+                "enabled": False,
+                "join_threshold": 8,
+                "join_window_seconds": 10,
+                "min_account_age_days": 7,
+                "timeout_seconds": 0,
+                "log_channel_id": None,
+            }
+        return dict(row)
+
+    async def update_antiraid_settings(
+        self,
+        guild_id: int,
+        *,
+        enabled: bool,
+        join_threshold: int,
+        join_window_seconds: int,
+        min_account_age_days: int,
+        timeout_seconds: int,
+        log_channel_id: int | None,
+    ):
+        await self.ensure_connection()
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                values = (enabled, join_threshold, join_window_seconds, min_account_age_days, timeout_seconds, log_channel_id)
+                await cur.execute("SELECT guild_id FROM guild_antiraid_settings WHERE guild_id = %s", (guild_id,))
+                if await cur.fetchone():
+                    await cur.execute(
+                        "UPDATE guild_antiraid_settings SET enabled = %s, join_threshold = %s, "
+                        "join_window_seconds = %s, min_account_age_days = %s, timeout_seconds = %s, "
+                        "log_channel_id = %s WHERE guild_id = %s",
+                        (*values, guild_id),
+                    )
+                else:
+                    await cur.execute(
+                        "INSERT INTO guild_antiraid_settings "
+                        "(guild_id, enabled, join_threshold, join_window_seconds, min_account_age_days, timeout_seconds, log_channel_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                        (guild_id, *values),
+                    )
             await conn.commit()
 
     async def get_guild_language(self, guild_id: int) -> str:

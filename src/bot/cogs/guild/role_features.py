@@ -29,6 +29,15 @@ class RoleFeatures(commands.Cog):
         if settings.get("role_sync_enabled"):
             await self._apply_role_sync(member, settings)
 
+    async def reconcile_guild(self, guild, settings=None):
+        """Apply current settings to cached members after a dashboard save."""
+        settings = settings if settings is not None else await self._settings(guild.id)
+        for member in tuple(guild.members):
+            try:
+                await self._sync_member(member, settings)
+            except Exception:
+                logger.exception("Role-Features-Abgleich für Mitglied %s in Guild %s fehlgeschlagen", member.id, guild.id)
+
     async def _apply_nametag(self, member, settings):
         mappings = settings.get("nametag_mappings", [])
         applicable = []
@@ -52,7 +61,7 @@ class RoleFeatures(commands.Cog):
         try:
             await member.edit(nick=name, reason="ManagerX Nametag: höchste konfigurierte Rolle")
         except discord.HTTPException as exc:
-            logger.debug("Nametag für Mitglied %s in Guild %s fehlgeschlagen: %s", member.id, member.guild.id, exc)
+            logger.warning("Nametag für Mitglied %s in Guild %s fehlgeschlagen: %s", member.id, member.guild.id, exc)
 
     async def _apply_role_sync(self, member, settings):
         mappings = settings.get("role_sync_mappings", [])
@@ -93,7 +102,7 @@ class RoleFeatures(commands.Cog):
             if remove_roles:
                 await member.remove_roles(*remove_roles, reason="ManagerX Role Sync")
         except discord.HTTPException as exc:
-            logger.debug("Role-Sync für Mitglied %s in Guild %s fehlgeschlagen: %s", member.id, member.guild.id, exc)
+            logger.warning("Role-Sync für Mitglied %s in Guild %s fehlgeschlagen: %s", member.id, member.guild.id, exc)
 
     async def _audit_changed_member_ids(self, guild):
         bot_member = guild.me
